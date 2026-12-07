@@ -44,6 +44,47 @@ service cloud.firestore {
       );
     }
 
+    // Suspended and deactivated members cannot contact others.
+    function isActiveMember() {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.status == 'active';
+    }
+
+    // Block documents are named "<blockerId>_<blockedUserId>"; check both directions.
+    function isNotBlocked(a, b) {
+      return !exists(/databases/$(database)/documents/blocks/$(a + '_' + b)) &&
+        !exists(/databases/$(database)/documents/blocks/$(b + '_' + a));
+    }
+
+    function canChat(participantIds) {
+      return isActiveMember() && isNotBlocked(participantIds[0], participantIds[1]);
+    }
+
+    // True when this write also creates the matching connection request.
+    function isNewRequestNotice(notificationId, data) {
+      let requestPath = /databases/$(database)/documents/connection_requests/$(notificationId);
+      return data.title == 'New connection request' &&
+        data.linkPath == '/connections' &&
+        !exists(requestPath) &&
+        getAfter(requestPath).data.senderId == request.auth.uid &&
+        getAfter(requestPath).data.receiverId == data.userId;
+    }
+
+    // True when sender and recipient share the linked conversation.
+    function isConversationNotice(data) {
+      let conversationId = data.linkPath.split('=')[1];
+      let conversationPath = /databases/$(database)/documents/conversations/$(conversationId);
+      return data.linkPath == '/messages?conversation=' + conversationId &&
+        data.userId != request.auth.uid &&
+        getAfter(conversationPath).data.participantIds.hasAll([request.auth.uid, data.userId]);
+    }
+
+    function isValidNotificationEvent(notificationId, data) {
+      return (data.type == 'connection_request' && isNewRequestNotice(notificationId, data)) ||
+        (data.type == 'connection_accepted' && data.title == 'Connection accepted' && isConversationNotice(data)) ||
+        (data.type == 'message' && data.title.matches('New message from .*') && isConversationNotice(data));
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
 
     function isValidAdminRecord(data) {
@@ -336,7 +377,13 @@ service cloud.firestore {
           ])) ||
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
         );
-      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      // Suspended members cannot delete and recreate their records to lift the suspension.
+      allow delete: if isSignedIn() && isValidId(userId) && (isAdmin() || (
+        isOwner(userId) && existing().status == 'active' && (
+          !exists(/databases/$(database)/documents/profiles/$(userId)) ||
+          get(/databases/$(database)/documents/profiles/$(userId)).data.status == 'active'
+        )
+      ));
     }
 
     // 3. Public Discoverable Profiles (No PII)
@@ -381,7 +428,12 @@ service cloud.firestore {
             'roomPhotos', 'updatedAt'
           ]))
         );
-      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(userId) && (isAdmin() || (
+        isOwner(userId) && existing().status == 'active' && (
+          !exists(/databases/$(database)/documents/users/$(userId)) ||
+          get(/databases/$(database)/documents/users/$(userId)).data.status == 'active'
+        )
+      ));
     }
 
     // 4. Question Categories (Admin Managed)
@@ -481,6 +533,8 @@ service cloud.firestore {
         incoming().conversationId == '' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        isActiveMember() &&
+        isNotBlocked(incoming().senderId, incoming().receiverId) &&
         exists(/databases/$(database)/documents/profiles/$(incoming().receiverId));
       allow update: if isSignedIn() && isValidId(requestId) &&
         isValidConnectionRequest(incoming()) &&
@@ -502,6 +556,7 @@ service cloud.firestore {
           // Action: Receiver accepts and atomically creates paired conversation
           (existing().receiverId == request.auth.uid &&
             incoming().status == 'accepted' &&
+            canChat(existing().participantIds) &&
             isValidId(incoming().conversationId) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'conversationId', 'updatedAt']) &&
             existsAfter(/databases/$(database)/documents/conversations/$(incoming().conversationId))) ||
@@ -520,6 +575,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(conversationId) &&
         isValidConversation(incoming()) &&
         request.auth.uid in incoming().participantIds &&
+        canChat(incoming().participantIds) &&
         incoming().lastMessageText == '' &&
         incoming().lastMessageSenderId == '' &&
         incoming().createdAt == request.time &&
@@ -530,6 +586,7 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(conversationId) &&
         isValidConversation(incoming()) &&
         request.auth.uid in existing().participantIds &&
+        canChat(existing().participantIds) &&
         incoming().connectionRequestId == existing().connectionRequestId &&
         incoming().participantIds == existing().participantIds &&
         incoming().lastMessageSenderId == request.auth.uid &&
@@ -550,8 +607,22 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
           isValidChatMessage(incoming(), conversationId) &&
           incoming().createdAt == request.time &&
-          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+          canChat(get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds);
         allow update, delete: if false;
+      }
+
+      // Read receipts: one document per participant, holding when they last viewed the chat.
+      match /reads/{userId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(userId) &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+        allow create, update: if isOwner(userId) && isValidId(conversationId) &&
+          incoming().keys().hasAll(['lastReadAt']) &&
+          incoming().keys().hasOnly(['lastReadAt']) &&
+          incoming().lastReadAt == request.time &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds &&
+          canChat(get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds);
+        allow list, delete: if false;
       }
     }
 
@@ -565,6 +636,7 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() && isValidId(blockId) &&
         isValidBlock(incoming()) &&
+        blockId == request.auth.uid + '_' + incoming().blockedUserId &&
         incoming().createdAt == request.time &&
         exists(/databases/$(database)/documents/profiles/$(incoming().blockedUserId));
       allow update: if false;
@@ -604,6 +676,9 @@ service cloud.firestore {
         incoming().actorId == request.auth.uid &&
         incoming().isRead == false &&
         incoming().createdAt == request.time &&
+        isActiveMember() &&
+        isNotBlocked(request.auth.uid, incoming().userId) &&
+        isValidNotificationEvent(notificationId, incoming()) &&
         exists(/databases/$(database)/documents/profiles/$(incoming().userId));
       allow update: if isSignedIn() && isValidId(notificationId) &&
         isValidNotification(incoming()) &&

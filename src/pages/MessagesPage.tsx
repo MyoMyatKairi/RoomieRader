@@ -4,9 +4,11 @@ import { Send } from 'lucide-react';
 import { Avatar, Button, Card, EmptyState, Input, Skeleton } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  markConversationRead,
   sendChatMessage,
   subscribeConversationMessages,
   subscribeConversations,
+  subscribeReadReceipt,
 } from '../lib/firestoreService.ts';
 import { formatTimestamp } from '../lib/utils.ts';
 import type { ChatMessageItem, ConversationSummary } from '../shared/types.ts';
@@ -26,6 +28,7 @@ export function MessagesPage({
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sending, setSending] = useState(false);
+  const [otherRead, setOtherRead] = useState<{ conversationId: string; at: string | null } | null>(null);
 
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -68,6 +71,41 @@ export function MessagesPage({
   }, [messages]);
 
   const activeConv = conversations.find((c) => c.id === activeId) || null;
+  const otherUserId = activeConv?.otherUser.userId || '';
+
+  useEffect(() => {
+    if (!authReady || !user || !activeId || !otherUserId) return;
+    return subscribeReadReceipt(activeId, otherUserId, (at) =>
+      setOtherRead({ conversationId: activeId, at })
+    );
+  }, [authReady, user, activeId, otherUserId]);
+
+  // Mark the chat as seen when a new incoming message is on screen in a visible tab.
+  const latestIncomingId = [...messages]
+    .reverse()
+    .find((m) => m.conversationId === activeId && m.senderId !== user?.id)?.id;
+
+  useEffect(() => {
+    if (!user || !activeId || !latestIncomingId) return;
+    const markIfVisible = () => {
+      if (document.visibilityState !== 'visible') return false;
+      void markConversationRead(activeId, user.id);
+      return true;
+    };
+    if (markIfVisible()) return;
+    const onVisible = () => {
+      if (markIfVisible()) document.removeEventListener('visibilitychange', onVisible);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [user, activeId, latestIncomingId]);
+
+  const otherReadAt = otherRead?.conversationId === activeId ? otherRead.at : null;
+  const ownMessages = messages.filter((m) => m.senderId === user?.id);
+  const lastOwnId = ownMessages[ownMessages.length - 1]?.id;
+  const lastSeenId = ownMessages
+    .filter((m) => !m.pending && otherReadAt && m.createdAt <= otherReadAt)
+    .pop()?.id;
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,7 +183,7 @@ export function MessagesPage({
                     </p>
                     {conv.unreadCount > 0 && (
                       <span className="font-mono text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {conv.unreadCount} new
+                        New
                       </span>
                     )}
                   </div>
@@ -201,25 +239,54 @@ export function MessagesPage({
                   schedule a quick intro call.
                 </p>
               ) : (
-                messages.map((msg) => {
+                messages.map((msg, index) => {
                   const mine = msg.senderId === user?.id;
+                  // One avatar per run of messages from the same person, on the last one.
+                  const endsRun = messages[index + 1]?.senderId !== msg.senderId;
+                  const status =
+                    msg.id === lastSeenId
+                      ? 'Seen'
+                      : msg.id === lastOwnId
+                        ? msg.pending
+                          ? 'Sending…'
+                          : 'Sent'
+                        : null;
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
+                      className={`flex items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}
                     >
+                      {endsRun ? (
+                        <Avatar
+                          src={mine ? profile?.avatarUrl : activeConv.otherUser.avatarUrl}
+                          name={
+                            mine
+                              ? profile?.displayName || 'You'
+                              : activeConv.otherUser.displayName
+                          }
+                          size="sm"
+                          className="h-7 w-7 text-[10px]"
+                        />
+                      ) : (
+                        <div className="w-7 shrink-0" />
+                      )}
                       <div
-                        className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                          mine
-                            ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white'
-                            : 'bg-rose-50 text-stone-900 dark:bg-hover-dark dark:text-rose-50'
-                        }`}
+                        className={`flex min-w-0 max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}
                       >
-                        <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                        <div
+                          className={`max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                            mine
+                              ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white'
+                              : 'bg-rose-50 text-stone-900 dark:bg-hover-dark dark:text-rose-50'
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                        </div>
+                        <span className="mt-1 font-mono text-[11px] tabular-nums text-stone-400 dark:text-rose-200/50">
+                          {formatTimestamp(msg.createdAt)}
+                          {status && ` · ${status}`}
+                        </span>
                       </div>
-                      <span className="mt-1 font-mono text-[11px] tabular-nums text-stone-400 dark:text-rose-200/50">
-                        {formatTimestamp(msg.createdAt)}
-                      </span>
                     </div>
                   );
                 })

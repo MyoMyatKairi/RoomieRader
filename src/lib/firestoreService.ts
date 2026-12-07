@@ -1348,7 +1348,8 @@ export async function sendConnectionRequest(
     }
 
     const reqId = makeDocId('conn');
-    const notifId = makeDocId('notif');
+    // The security rules require this notification to share the request's ID.
+    const notifId = reqId;
     const batch = writeBatch(db);
     batch.set(doc(db, 'connection_requests', reqId), {
       senderId,
@@ -1446,15 +1447,94 @@ export async function respondToConnectionRequest(
   }
 }
 
+/** True when the other person's latest message is newer than this user's last view. */
+function hasUnread(data: Record<string, unknown>, uid: string, myReadAt: string | null): boolean {
+  if (!data.lastMessageText || !data.lastMessageSenderId || data.lastMessageSenderId === uid) return false;
+  return !myReadAt || toIso(data.lastMessageAt) > myReadAt;
+}
+
 export function subscribeConversations(
   uid: string,
   onUpdate: (conversations: ConversationSummary[]) => void
 ): Unsubscribe {
   const q = query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid));
-  return onSnapshot(
+  let rawConvs: { id: string; data: Record<string, unknown> }[] = [];
+  const profileMap = new Map<string, { displayName: string; avatarUrl: string | null; preferredLocation: string }>();
+  // This user's last view of each conversation. A missing entry means it is still loading.
+  const myReads = new Map<string, string | null>();
+  const readUnsubs = new Map<string, Unsubscribe>();
+  let ready = false;
+  let stopped = false;
+
+  const emit = () => {
+    if (!ready || stopped) return;
+    const list: ConversationSummary[] = rawConvs
+      .map(({ id, data }) => {
+        const parts = Array.isArray(data.participantIds) ? data.participantIds.map(String) : [];
+        const otherId = parts.find((p) => p !== uid) || '';
+        const other = profileMap.get(otherId) || {
+          displayName: 'RoomieRader Member',
+          avatarUrl: null,
+          preferredLocation: '',
+        };
+        const lastText = String(data.lastMessageText || '');
+        const lastSender = String(data.lastMessageSenderId || '');
+        const lastAt = toIso(data.lastMessageAt || data.updatedAt);
+        const myReadAt = myReads.get(id);
+
+        return {
+          id,
+          connectionRequestId: String(data.connectionRequestId || ''),
+          otherUser: {
+            userId: otherId,
+            displayName: other.displayName,
+            avatarUrl: other.avatarUrl,
+            preferredLocation: other.preferredLocation,
+          },
+          lastMessage: lastText
+            ? {
+                id: `${id}_last`,
+                senderId: lastSender,
+                content: lastText,
+                createdAt: lastAt,
+              }
+            : null,
+          unreadCount: myReadAt !== undefined && hasUnread(data, uid, myReadAt) ? 1 : 0,
+          updatedAt: lastAt,
+        };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    onUpdate(list);
+  };
+
+  const watchMyRead = (conversationId: string) => {
+    if (readUnsubs.has(conversationId)) return;
+    readUnsubs.set(
+      conversationId,
+      onSnapshot(
+        doc(db, 'conversations', conversationId, 'reads', uid),
+        (snap) => {
+          // Estimate the server time so the label clears as soon as the chat is viewed.
+          const lastReadAt = snap.data({ serverTimestamps: 'estimate' })?.lastReadAt;
+          myReads.set(conversationId, lastReadAt ? toIso(lastReadAt) : null);
+          emit();
+        },
+        (error) => {
+          console.warn('Unable to load read receipt', error);
+          myReads.set(conversationId, null);
+          emit();
+        }
+      )
+    );
+  };
+
+  const unsubscribeList = onSnapshot(
     q,
     async (snap) => {
-      const rawConvs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      if (stopped) return;
+      rawConvs = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+      rawConvs.forEach((c) => watchMyRead(c.id));
       const otherIds = [
         ...new Set(
           rawConvs
@@ -1466,7 +1546,6 @@ export function subscribeConversations(
         ),
       ];
 
-      const profileMap = new Map<string, { displayName: string; avatarUrl: string | null; preferredLocation: string }>();
       await Promise.all(
         otherIds.map(async (otherId) => {
           try {
@@ -1485,48 +1564,19 @@ export function subscribeConversations(
         })
       );
 
-      const list: ConversationSummary[] = rawConvs
-        .map(({ id, data }) => {
-          const parts = Array.isArray(data.participantIds) ? data.participantIds.map(String) : [];
-          const otherId = parts.find((p) => p !== uid) || '';
-          const other = profileMap.get(otherId) || {
-            displayName: 'RoomieRader Member',
-            avatarUrl: null,
-            preferredLocation: '',
-          };
-          const lastText = String(data.lastMessageText || '');
-          const lastSender = String(data.lastMessageSenderId || '');
-          const lastAt = toIso(data.lastMessageAt || data.updatedAt);
-
-          return {
-            id,
-            connectionRequestId: String(data.connectionRequestId || ''),
-            otherUser: {
-              userId: otherId,
-              displayName: other.displayName,
-              avatarUrl: other.avatarUrl,
-              preferredLocation: other.preferredLocation,
-            },
-            lastMessage: lastText
-              ? {
-                  id: `${id}_last`,
-                  senderId: lastSender,
-                  content: lastText,
-                  createdAt: lastAt,
-                }
-              : null,
-            unreadCount: lastText && lastSender && lastSender !== uid ? 1 : 0,
-            updatedAt: lastAt,
-          };
-        })
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-      onUpdate(list);
+      ready = true;
+      emit();
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, 'conversations');
     }
   );
+
+  return () => {
+    stopped = true;
+    unsubscribeList();
+    readUnsubs.forEach((unsubscribe) => unsubscribe());
+  };
 }
 
 export function subscribeConversationMessages(
@@ -1551,6 +1601,8 @@ export function subscribeConversationMessages(
             senderName: String(data.senderName || 'Member'),
             content: String(data.content || ''),
             createdAt: toIso(data.createdAt),
+            // The server timestamp is still empty while the message is being sent.
+            pending: !data.createdAt,
           };
         })
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -1558,6 +1610,37 @@ export function subscribeConversationMessages(
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+/** Records that this user has viewed the conversation up to now. */
+export async function markConversationRead(conversationId: string, uid: string): Promise<void> {
+  try {
+    await setDoc(doc(db, 'conversations', conversationId, 'reads', uid), {
+      lastReadAt: serverTimestamp(),
+    });
+  } catch (err) {
+    // A missing receipt must never interrupt the chat.
+    console.warn('Unable to save read receipt', err);
+  }
+}
+
+/** Reports when the other participant last viewed the conversation. */
+export function subscribeReadReceipt(
+  conversationId: string,
+  otherUid: string,
+  onUpdate: (lastReadAt: string | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'conversations', conversationId, 'reads', otherUid),
+    (snap) => {
+      const lastReadAt = snap.data()?.lastReadAt;
+      onUpdate(lastReadAt ? toIso(lastReadAt) : null);
+    },
+    (error) => {
+      console.warn('Unable to load read receipt', error);
+      onUpdate(null);
     }
   );
 }
@@ -1675,12 +1758,14 @@ export async function fetchDashboardSummary(uid: string): Promise<DashboardSumma
     const convSnap = await getDocs(
       query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid))
     );
-    convSnap.forEach((d) => {
-      const data = d.data();
-      if (data.lastMessageText && data.lastMessageSenderId && data.lastMessageSenderId !== uid) {
-        unreadMessagesCount += 1;
-      }
-    });
+    const unread = await Promise.all(
+      convSnap.docs.map(async (d) => {
+        const readSnap = await getDoc(doc(db, 'conversations', d.id, 'reads', uid)).catch(() => null);
+        const lastReadAt = readSnap?.data()?.lastReadAt;
+        return hasUnread(d.data(), uid, lastReadAt ? toIso(lastReadAt) : null);
+      })
+    );
+    unreadMessagesCount = unread.filter(Boolean).length;
   } catch {
     unreadMessagesCount = 0;
   }

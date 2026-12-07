@@ -16,21 +16,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): State {
-    let message = error.message || 'An unexpected error occurred.';
-    try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
-      if (parsed.error) {
-        if (parsed.error.includes('Quota exceeded')) {
-          message =
-            'Firestore daily free-tier quota was exceeded. Quota resets tomorrow, or you can upgrade your Firebase plan in the Firebase Console.';
-        } else {
-          message = `${parsed.error}${parsed.path ? ` (${parsed.operationType} on ${parsed.path})` : ''}`;
-        }
-      }
-    } catch {
-      // keep raw message
-    }
-    return { hasError: true, message };
+    return { hasError: true, message: error.message || 'An unexpected error occurred.' };
   }
 
   override componentDidCatch(error: Error) {

@@ -221,6 +221,7 @@ export interface ChatMessageItem {
   senderName: string;
   content: string;
   createdAt: string;
+  pending?: boolean;
 }
 
 export interface NotificationItem {

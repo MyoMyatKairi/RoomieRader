@@ -19,47 +19,23 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
+/** Logs a failed database call and throws a message that is safe to show on screen. */
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const detail = error instanceof Error ? error.message : String(error);
+  // Never add the user's email, ID or sign-in details here.
+  console.error(`Firestore ${operationType} failed on ${path}: ${detail}`);
+
+  if (detail.includes('Quota exceeded')) {
+    throw new Error('The daily database quota was exceeded. Please try again tomorrow.');
+  }
+  if (detail.includes('insufficient permissions')) {
+    throw new Error('You don’t have permission to do that.');
+  }
+  throw new Error('Something went wrong. Please try again.');
 }
 
 async function testConnection() {
