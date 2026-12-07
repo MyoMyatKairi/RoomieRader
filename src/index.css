@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@theme inline {
+  --color-canvas: var(--theme-canvas);
+  --color-canvas-dark: var(--theme-canvas-dark);
+  --color-card-dark: var(--theme-card-dark);
+  --color-sidebar-dark: var(--theme-sidebar-dark);
+  --color-input-dark: var(--theme-input-dark);
+  --color-subtle-dark: var(--theme-subtle-dark);
+  --color-hover-dark: var(--theme-hover-dark);
+  --color-border-dark: var(--theme-border-dark);
+  --color-border-strong-dark: var(--theme-border-strong-dark);
+}
+
+/* Default palette: Lovely Rose (Pink) */
+:root,
+:root[data-color-theme="rose"] {
+  --theme-canvas: #fff8fa;
+  --theme-canvas-dark: #140d11;
+  --theme-card-dark: #1c1318;
+  --theme-sidebar-dark: #191116;
+  --theme-input-dark: #181015;
+  --theme-subtle-dark: #22161d;
+  --theme-hover-dark: #271b22;
+  --theme-border-dark: #32222b;
+  --theme-border-strong-dark: #3a2732;
+  --theme-card-shadow: 0 2px 14px -6px rgba(225, 29, 72, 0.08);
+  --theme-hero-shadow: 0 14px 40px -18px rgba(225, 29, 72, 0.18);
+
+  --surface-canvas: #fff8fa;
+  --surface-card: #ffffff;
+  --surface-subtle: #fff1f5;
+  --border-hairline: #f6d8e1;
+  --ink-primary: #24181e;
+  --ink-secondary: #68535d;
+  --accent-primary: #e11d48;
+  --accent-hover: #be123c;
+}
+
+/* Fresh Green (Botanical Sage / Emerald) */
+:root[data-color-theme="green"] {
+  --theme-canvas: #f5fbf7;
+  --theme-canvas-dark: #0c1410;
+  --theme-card-dark: #131f19;
+  --theme-sidebar-dark: #101a15;
+  --theme-input-dark: #0f1813;
+  --theme-subtle-dark: #182720;
+  --theme-hover-dark: #1d2e26;
+  --theme-border-dark: #23372d;
+  --theme-border-strong-dark: #2a4236;
+  --theme-card-shadow: 0 2px 14px -6px rgba(5, 150, 105, 0.09);
+  --theme-hero-shadow: 0 14px 40px -18px rgba(5, 150, 105, 0.18);
+
+  --surface-canvas: #f5fbf7;
+  --surface-card: #ffffff;
+  --surface-subtle: #ecfdf5;
+  --border-hairline: #ccebd9;
+  --ink-primary: #14221b;
+  --ink-secondary: #4c6458;
+  --accent-primary: #059669;
+  --accent-hover: #047857;
+
+  /* Remap primary rose/pink accent scales to Emerald & Teal */
+  --color-rose-50: #ecfdf5;
+  --color-rose-100: #d1fae5;
+  --color-rose-200: #a7f3d0;
+  --color-rose-300: #6ee7b7;
+  --color-rose-400: #34d399;
+  --color-rose-500: #10b981;
+  --color-rose-600: #059669;
+  --color-rose-700: #047857;
+  --color-rose-800: #065f46;
+  --color-rose-900: #064e3b;
+  --color-rose-950: #022c22;
+
+  --color-pink-50: #f0fdfa;
+  --color-pink-100: #ccfbf1;
+  --color-pink-200: #99f6e4;
+  --color-pink-300: #5eead4;
+  --color-pink-400: #2dd4bf;
+  --color-pink-500: #14b8a6;
+  --color-pink-600: #0d9488;
+  --color-pink-700: #0f766e;
+  --color-pink-800: #115e59;
+  --color-pink-900: #134e4a;
+  --color-pink-950: #042f2e;
+}
+
+/* Calm Blue (Airy Ocean / Cobalt) */
+:root[data-color-theme="blue"] {
+  --theme-canvas: #f4f8ff;
+  --theme-canvas-dark: #0c111b;
+  --theme-card-dark: #131b2a;
+  --theme-sidebar-dark: #101724;
+  --theme-input-dark: #0f1622;
+  --theme-subtle-dark: #182336;
+  --theme-hover-dark: #1e2b40;
+  --theme-border-dark: #24334a;
+  --theme-border-strong-dark: #2c3e5a;
+  --theme-card-shadow: 0 2px 14px -6px rgba(37, 99, 235, 0.09);
+  --theme-hero-shadow: 0 14px 40px -18px rgba(37, 99, 235, 0.18);
+
+  --surface-canvas: #f4f8ff;
+  --surface-card: #ffffff;
+  --surface-subtle: #eff6ff;
+  --border-hairline: #cfe0fc;
+  --ink-primary: #141c2b;
+  --ink-secondary: #4e5e78;
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+
+  /* Remap primary rose/pink accent scales to Blue & Sky */
+  --color-rose-50: #eff6ff;
+  --color-rose-100: #dbeafe;
+  --color-rose-200: #bfdbfe;
+  --color-rose-300: #93c5fd;
+  --color-rose-400: #60a5fa;
+  --color-rose-500: #3b82f6;
+  --color-rose-600: #2563eb;
+  --color-rose-700: #1d4ed8;
+  --color-rose-800: #1e40af;
+  --color-rose-900: #1e3a8a;
+  --color-rose-950: #172554;
+
+  --color-pink-50: #f0f9ff;
+  --color-pink-100: #e0f2fe;
+  --color-pink-200: #bae6fd;
+  --color-pink-300: #7dd3fc;
+  --color-pink-400: #38bdf8;
+  --color-pink-500: #0ea5e9;
+  --color-pink-600: #0284c7;
+  --color-pink-700: #0369a1;
+  --color-pink-800: #075985;
+  --color-pink-900: #0c4a6e;
+  --color-pink-950: #082f49;
+}
+
+@layer base {
+  .dark {
+    --surface-canvas: var(--theme-canvas-dark);
+    --surface-card: var(--theme-card-dark);
+    --surface-subtle: var(--theme-subtle-dark);
+    --border-hairline: var(--theme-border-dark);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

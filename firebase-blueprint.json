@@ -1,0 +1,361 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator registry document keyed by Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Private PII and account settings isolated to the account owner and admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "suspended", "deactivated"] },
+        "notificationMatches": { "type": "boolean" },
+        "notificationRequests": { "type": "boolean" },
+        "notificationMessages": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "email",
+        "status",
+        "notificationMatches",
+        "notificationRequests",
+        "notificationMessages",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public roommate discovery profile and accommodation preferences (contains no email or private PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "age": { "type": "number" },
+        "occupation": { "type": "string", "maxLength": 80 },
+        "currentCity": { "type": "string", "maxLength": 80 },
+        "preferredLocation": { "type": "string", "maxLength": 120 },
+        "languages": { "type": "array", "description": "Bounded up to 10 spoken languages." },
+        "lifestyleIntro": { "type": "string", "maxLength": 600 },
+        "isAvailable": { "type": "boolean" },
+        "profileCompleted": { "type": "boolean" },
+        "questionnaireCompleted": { "type": "boolean" },
+        "isDiscoverable": { "type": "boolean" },
+        "visibilityShowAge": { "type": "boolean" },
+        "visibilityShowOccupation": { "type": "boolean" },
+        "visibilityShowCity": { "type": "boolean" },
+        "visibilityShowBio": { "type": "boolean" },
+        "minBudget": { "type": "number" },
+        "maxBudget": { "type": "number" },
+        "preferredCity": { "type": "string", "maxLength": 80 },
+        "preferredNeighborhood": { "type": "string", "maxLength": 80 },
+        "moveInDate": { "type": "string", "maxLength": 30 },
+        "roomArrangement": { "type": "string", "enum": ["private", "shared", "flexible"] },
+        "specificRequirements": { "type": "string", "maxLength": 400 },
+        "userType": { "type": "string", "enum": ["seeking_room", "has_room"] },
+        "roomRentShare": { "type": "number" },
+        "electricityRate": { "type": "string", "maxLength": 120 },
+        "waterFee": { "type": "string", "maxLength": 120 },
+        "otherSharedCosts": { "type": "string", "maxLength": 240 },
+        "roomDescription": { "type": "string", "maxLength": 600 },
+        "roomPhotos": { "type": "array", "description": "Up to 4 compressed room photos uploaded by members who have a room to share." },
+        "status": { "type": "string", "enum": ["active", "suspended", "deactivated"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "avatarUrl",
+        "bio",
+        "age",
+        "occupation",
+        "currentCity",
+        "preferredLocation",
+        "languages",
+        "lifestyleIntro",
+        "isAvailable",
+        "profileCompleted",
+        "questionnaireCompleted",
+        "isDiscoverable",
+        "visibilityShowAge",
+        "visibilityShowOccupation",
+        "visibilityShowCity",
+        "visibilityShowBio",
+        "minBudget",
+        "maxBudget",
+        "preferredCity",
+        "preferredNeighborhood",
+        "moveInDate",
+        "roomArrangement",
+        "specificRequirements",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuestionCategory": {
+      "title": "QuestionCategory",
+      "description": "Weighted category in the dynamic compatibility questionnaire.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "weightPercent": { "type": "number" },
+        "displayOrder": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "description", "weightPercent", "displayOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Dynamic questionnaire item with bounded options list.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9_\\-]+$" },
+        "promptText": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "helpText": { "type": "string", "maxLength": 240 },
+        "questionType": { "type": "string", "enum": ["single_select", "multi_select", "text", "scale"] },
+        "isRequired": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "matchRule": { "type": "string", "enum": ["exact", "ordinal", "overlap", "complementary", "info"] },
+        "strengthLabel": { "type": "string", "maxLength": 180 },
+        "conflictLabel": { "type": "string", "maxLength": 180 },
+        "options": { "type": "array", "description": "Up to 15 answer option objects." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "categoryId",
+        "slug",
+        "promptText",
+        "helpText",
+        "questionType",
+        "isRequired",
+        "isActive",
+        "displayOrder",
+        "matchRule",
+        "strengthLabel",
+        "conflictLabel",
+        "options",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuestionnaireResponse": {
+      "title": "QuestionnaireResponse",
+      "description": "Per-user structured answers map used for compatibility scoring.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isDiscoverable": { "type": "boolean" },
+        "answers": { "type": "object", "description": "Map of questionId to {selectedOptionIds, textAnswer}." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "isDiscoverable", "answers", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "Saved roommate shortlist entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetUserId", "createdAt"]
+    },
+    "ConnectionRequest": {
+      "title": "ConnectionRequest",
+      "description": "Mutual roommate connection request gating private conversations.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiverId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array", "description": "Exactly 2 user UIDs: [senderId, receiverId]." },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "cancelled"] },
+        "introMessage": { "type": "string", "maxLength": 400 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderId",
+        "receiverId",
+        "participantIds",
+        "status",
+        "introMessage",
+        "conversationId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1:1 conversation unlocked strictly between accepted roommate connections.",
+      "type": "object",
+      "properties": {
+        "connectionRequestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array", "description": "Exactly 2 participant UIDs." },
+        "lastMessageText": { "type": "string", "maxLength": 200 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "connectionRequestId",
+        "participantIds",
+        "lastMessageText",
+        "lastMessageSenderId",
+        "lastMessageAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable real-time chat message nested under an authorized conversation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderId", "senderName", "content", "createdAt"]
+    },
+    "Block": {
+      "title": "Block",
+      "description": "User block record excluding blocked members from discovery and chat.",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockedDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedUserId", "blockedDisplayName", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User misconduct or profile report for administrator moderation.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportedUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reportedName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved", "dismissed"] },
+        "adminNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterId",
+        "reportedUserId",
+        "reporterName",
+        "reportedName",
+        "reason",
+        "details",
+        "status",
+        "adminNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Per-user real-time notification feed item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 300 },
+        "linkPath": { "type": "string", "maxLength": 120 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "actorId", "type", "title", "body", "linkPath", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator role lookup documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateAccount" },
+      "description": "Private user account PII and notification settings."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public discoverable roommate profiles and room preferences."
+    },
+    "/question_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/QuestionCategory" },
+      "description": "Weighted compatibility categories managed by administrators."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Dynamic questionnaire items managed by administrators."
+    },
+    "/questionnaire_responses/{userId}": {
+      "schema": { "$ref": "#/entities/QuestionnaireResponse" },
+      "description": "Structured questionnaire answers keyed by user ID."
+    },
+    "/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Private user shortlist of saved roommate profiles."
+    },
+    "/connection_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ConnectionRequest" },
+      "description": "Roommate connection requests with strict state transitions."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private conversations unlocked strictly after accepted connection."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages strictly gated by parent conversation membership."
+    },
+    "/blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/Block" },
+      "description": "User block records."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Safety and profile moderation reports."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time per-user notifications."
+    }
+  }
+}

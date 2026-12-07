@@ -1,0 +1,8 @@
+{
+  "name": "RoomieMatch",
+  "description": "Find Your Perfect Roommate. Live Better Together. Questionnaire-driven roommate compatibility matching, discovery, connections, and real-time messaging platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
