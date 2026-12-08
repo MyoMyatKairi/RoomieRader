@@ -6,7 +6,6 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
-  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -15,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { compressImageFile } from './utils.ts';
 import { FUNCTIONS_REGION, PREMIUM_PLANS, type PlanId } from '../shared/plans.ts';
 
 export interface Subscription {
@@ -145,18 +145,55 @@ export async function fetchMyPaymentRequests(uid: string): Promise<PaymentReques
   }
 }
 
+/** Largest slip image stored, in characters. Matches the limit in firestore.rules. */
+const MAX_SLIP_LENGTH = 700_000;
+
+/** Shrinks a slip photo to fit in the database while keeping its text readable. */
+export async function prepareSlipImage(file: File): Promise<string> {
+  for (const [width, quality] of [[1000, 0.8], [800, 0.7], [600, 0.6]]) {
+    const image = await compressImageFile(file, width, quality);
+    if (image.length <= MAX_SLIP_LENGTH) return image;
+  }
+  throw new Error('That image is too large. Please upload a screenshot of the slip.');
+}
+
+/** The uploaded slip for a payment, or null if there is none. */
+export async function fetchPaymentSlip(requestId: string): Promise<string | null> {
+  try {
+    const image = (await getDoc(doc(db, 'payment_slips', requestId))).data()?.image;
+    return typeof image === 'string' ? image : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `payment_slips/${requestId}`);
+  }
+}
+
+/** Admin: live number of payments waiting for approval. */
+export function subscribePendingPaymentCount(onCount: (count: number) => void): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'payment_requests'), where('status', '==', 'pending')),
+    (snap) => onCount(snap.size),
+    (error) => console.error('Unable to count pending payments:', error.message)
+  );
+}
+
 export async function submitPaymentRequest(params: {
   userId: string;
   displayName: string;
   plan: PlanId;
   reference: string;
+  slipImage: string;
 }): Promise<void> {
   const reference = params.reference.trim().slice(0, 60);
   if (reference.length < 4) {
     throw new Error('Enter the transaction reference from your transfer slip.');
   }
+  if (!params.slipImage) {
+    throw new Error('Upload a picture of your transfer slip.');
+  }
   try {
-    await setDoc(doc(collection(db, 'payment_requests')), {
+    const requestRef = doc(collection(db, 'payment_requests'));
+    const batch = writeBatch(db);
+    batch.set(requestRef, {
       userId: params.userId,
       displayName: params.displayName.slice(0, 60) || 'Member',
       plan: params.plan,
@@ -167,6 +204,13 @@ export async function submitPaymentRequest(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    // Kept apart from the request so payment lists don't download every image.
+    batch.set(doc(db, 'payment_slips', requestRef.id), {
+      userId: params.userId,
+      image: params.slipImage,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, 'payment_requests');
   }

@@ -13,6 +13,7 @@ import {
 } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { AdminPayments } from '../components/AdminPayments.tsx';
+import { subscribePendingPaymentCount } from '../lib/premiumService.ts';
 import {
   createAdminQuestion,
   fetchAdminDashboardData,
@@ -62,6 +63,12 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const { user } = useAuth();
   const [tab, setTab] = useState<'overview' | 'questionnaire' | 'users' | 'reports' | 'payments'>('overview');
   const [loading, setLoading] = useState(true);
+  const [pendingPayments, setPendingPayments] = useState(0);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    return subscribePendingPaymentCount(setPendingPayments);
+  }, [user?.role]);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [categories, setCategories] = useState<QuestionCategoryItem[]>([]);
@@ -260,7 +267,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
               { key: 'questionnaire', label: 'Questionnaire' },
               { key: 'users', label: `Users (${users.length})` },
               { key: 'reports', label: `Reports (${overview.openReports})` },
-              { key: 'payments', label: 'Payments' },
+              { key: 'payments', label: `Payments (${pendingPayments})` },
             ] as const
           ).map((t) => (
             <button
@@ -571,7 +578,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
         </div>
       )}
 
-      {tab === 'payments' && <AdminPayments />}
+      {tab === 'payments' && <AdminPayments pendingCount={pendingPayments} />}
 
       {/* Create Question Modal */}
       <Modal

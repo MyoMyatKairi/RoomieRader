@@ -42,7 +42,7 @@ Premium costs 59 THB for 7 days or 149 THB for 30 days. Prices and limits are in
 
 1. Save your PromptPay QR image as `public/promptpay-qr.png`.
 2. Set `PROMPTPAY.accountName` in `src/shared/plans.ts`.
-3. When a member reports a transfer, check your bank app, then approve it in **Admin Dashboard → Payments**.
+3. Members enter the transfer reference and upload a slip image. The **Payments** tab in the Admin Dashboard shows how many are waiting. View the slip, check your bank app, then approve or reject.
 
 ### Card subscription (Stripe)
 

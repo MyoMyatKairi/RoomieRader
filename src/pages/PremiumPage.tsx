@@ -9,6 +9,7 @@ import {
   fetchMyPaymentRequests,
   fetchUsage,
   openCardPortal,
+  prepareSlipImage,
   requestsUsedThisMonth,
   startCardCheckout,
   submitPaymentRequest,
@@ -40,6 +41,7 @@ export function PremiumPage() {
   const [usage, setUsage] = useState<{ requests: number; favorites: number } | null>(null);
   const [qrPlan, setQrPlan] = useState<PlanId | null>(null);
   const [reference, setReference] = useState('');
+  const [slipImage, setSlipImage] = useState('');
   const [qrMissing, setQrMissing] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -69,16 +71,35 @@ export function PremiumPage() {
         displayName: profile?.displayName || 'Member',
         plan: qrPlan,
         reference,
+        slipImage,
       });
       toast.success('Payment sent for review. Premium starts after an admin approves it.');
       setQrPlan(null);
       setReference('');
+      setSlipImage('');
       load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to send payment details');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSlipImage('');
+    try {
+      setSlipImage(await prepareSlipImage(file));
+    } catch (err) {
+      e.target.value = '';
+      toast.error(err instanceof Error ? err.message : 'Unable to read that image');
+    }
+  };
+
+  const closePayment = () => {
+    setQrPlan(null);
+    setSlipImage('');
   };
 
   const redirect = async (getUrl: () => Promise<string>) => {
@@ -203,11 +224,11 @@ export function PremiumPage() {
 
       <Modal
         open={Boolean(qrPlan)}
-        onClose={() => setQrPlan(null)}
+        onClose={closePayment}
         title="Pay with PromptPay"
-        description={qrPlan ? `Transfer exactly ${formatCurrency(PREMIUM_PLANS[qrPlan].priceThb)}, then enter the reference from your slip.` : ''}
+        description={qrPlan ? `Transfer exactly ${formatCurrency(PREMIUM_PLANS[qrPlan].priceThb)}, then enter the reference and upload your slip.` : ''}
       >
-        <div className="space-y-4">
+        <div className="max-h-[65vh] space-y-4 overflow-y-auto">
           {qrMissing ? (
             <p className="rounded-xl border border-dashed border-amber-400 p-4 text-sm text-stone-700 dark:text-rose-100">
               PromptPay is not set up yet. Please don’t transfer money.
@@ -234,11 +255,24 @@ export function PremiumPage() {
             aria-label="Transaction reference"
             maxLength={60}
           />
+          <label className="block text-sm text-stone-700 dark:text-rose-100">
+            Transfer slip image
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleSlipChange}
+              disabled={qrMissing}
+              className="mt-1.5 block w-full text-xs file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-rose-100 file:px-3 file:py-2 file:font-medium file:text-rose-700 dark:file:bg-hover-dark dark:file:text-rose-100"
+            />
+          </label>
+          {slipImage && (
+            <img src={slipImage} alt="Your transfer slip" className="mx-auto max-h-40 rounded-xl" />
+          )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setQrPlan(null)}>
+            <Button variant="outline" onClick={closePayment}>
               Cancel
             </Button>
-            <Button disabled={busy || qrMissing || reference.trim().length < 4} onClick={handleSubmit}>
+            <Button disabled={busy || qrMissing || !slipImage || reference.trim().length < 4} onClick={handleSubmit}>
               {busy ? 'Sending...' : 'I have paid'}
             </Button>
           </div>

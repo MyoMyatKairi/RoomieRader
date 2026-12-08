@@ -790,13 +790,30 @@ service cloud.firestore {
         incoming().status == 'pending' &&
         incoming().adminNote == '' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/payment_slips/$(paymentId));
       allow update: if isAdmin() &&
         existing().status == 'pending' &&
         isValidPaymentRequest(incoming()) &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // 16. Transfer slip images, named after their payment request. Private to the payer and admins.
+    match /payment_slips/{paymentId} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(paymentId) &&
+        incoming().keys().hasAll(['userId', 'image', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'image', 'createdAt']) &&
+        incoming().userId == request.auth.uid &&
+        incoming().image is string && incoming().image.size() <= 700000 &&
+        incoming().image.matches('data:image/jpeg;base64,.*') &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/payment_requests/$(paymentId)) &&
+        getAfter(/databases/$(database)/documents/payment_requests/$(paymentId)).data.userId == request.auth.uid;
+      allow list, update: if false;
+      allow delete: if isAdmin();
     }
 
     // 12. Notifications
