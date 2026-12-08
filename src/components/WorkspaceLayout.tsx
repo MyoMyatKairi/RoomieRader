@@ -4,6 +4,7 @@ import {
   Bookmark,
   ClipboardList,
   Compass,
+  Crown,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -21,6 +22,7 @@ import { ThemeSwitcher } from './ThemeSwitcher.tsx';
 import { Logo } from './Logo.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { usePremium } from '../context/PremiumContext.tsx';
 import { markAllNotificationsRead, subscribeNotifications } from '../lib/firestoreService.ts';
 import { formatTimestamp } from '../lib/utils.ts';
 import type { NotificationItem } from '../shared/types.ts';
@@ -40,6 +42,7 @@ export function WorkspaceLayout({
 }: WorkspaceLayoutProps) {
   const { user, profile, authReady, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { isPremium } = usePremium();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -69,10 +72,13 @@ export function WorkspaceLayout({
     { path: '/messages', label: 'Messages', icon: MessageSquare },
     { path: '/profile', label: 'My Profile', icon: UserCircle },
     { path: '/questionnaire', label: 'My Questionnaire', icon: ClipboardList },
+    { path: '/premium', label: isPremium ? 'Premium' : 'Upgrade to Premium', icon: Crown },
     { path: '/settings', label: 'Settings', icon: Settings },
   ];
 
   if (user?.role === 'admin') {
+    // Administrators have no plan, so there is nothing to upgrade.
+    navItems.splice(navItems.findIndex((item) => item.path === '/premium'), 1);
     navItems.push({ path: '/admin', label: 'Admin Dashboard', icon: Shield });
   }
 
@@ -140,7 +146,7 @@ export function WorkspaceLayout({
               {profile?.displayName || 'Member'}
             </p>
             <p className="truncate text-xs text-stone-500 dark:text-rose-200/60">
-              {user?.role === 'admin' ? 'Administrator' : 'Member'}
+              {user?.role === 'admin' ? 'Administrator' : isPremium ? 'Premium member' : 'Free plan'}
             </p>
           </div>
           <button

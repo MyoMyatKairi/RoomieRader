@@ -13,6 +13,11 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+/** Full date with the day, for things that expire. */
+export function formatFullDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function formatShortDate(dateStr: string): string {
   if (!dateStr) return 'Flexible';
   const parsed = Date.parse(dateStr);

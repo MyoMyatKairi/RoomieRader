@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider } from './context/ThemeContext.tsx';
+import { PremiumProvider } from './context/PremiumContext.tsx';
+import { PremiumPage } from './pages/PremiumPage.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { WorkspaceLayout } from './components/WorkspaceLayout.tsx';
 import { Skeleton } from './components/ui/primitives.tsx';
@@ -166,6 +168,10 @@ function AppRouter() {
         />
       ),
     },
+    '/premium': {
+      title: 'Premium',
+      element: <PremiumPage />,
+    },
     '/settings': {
       title: 'Settings',
       element: <SettingsPage onNavigate={navigate} />,
@@ -190,7 +196,9 @@ export default function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          <AppRouter />
+          <PremiumProvider>
+            <AppRouter />
+          </PremiumProvider>
           <Toaster position="bottom-right" richColors />
         </AuthProvider>
       </ThemeProvider>

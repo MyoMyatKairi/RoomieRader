@@ -252,15 +252,15 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
         )}
       </Card>
 
-      {/* Administrator Role Info */}
-      <Card className="p-6">
-        <div className="flex items-center gap-2">
-          <Shield className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-          <h3 className="font-display text-base font-semibold text-stone-950 dark:text-rose-50">
-            Administrator Access
-          </h3>
-        </div>
-        {user?.role === 'admin' ? (
+      {/* Administrator Access: admins only */}
+      {user?.role === 'admin' && (
+        <Card className="p-6">
+          <div className="flex items-center gap-2">
+            <Shield className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+            <h3 className="font-display text-base font-semibold text-stone-950 dark:text-rose-50">
+              Administrator Access
+            </h3>
+          </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-stone-600 dark:text-rose-200/70">
               Your verified account has administrator privileges in Firestore to configure questions,
@@ -270,13 +270,8 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
               Open Admin Dashboard
             </Button>
           </div>
-        ) : (
-          <p className="mt-3 text-sm text-stone-600 dark:text-rose-200/70">
-            Administrator roles are protected by Firebase Security Rules and can only be granted to
-            verified accounts listed in the Firestore admins registry.
-          </p>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {/* Delete Account */}
       <Card className="p-6 border-red-200 dark:border-red-900/60">

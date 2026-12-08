@@ -168,6 +168,7 @@ export interface MatchSummary {
   sharedInterests: string[];
   lifestyleHighlights: string[];
   isFavorited: boolean;
+  isPremium: boolean;
   connectionStatus: ConnectionStatus | 'none';
   connectionId: string | null;
   connectionDirection: 'sent' | 'received' | null;
@@ -240,6 +241,7 @@ export interface DashboardSummary {
   answeredRequiredCount: number;
   totalRequiredCount: number;
   totalMatches: number;
+  visibleMatches: number;
   averageCompatibility: number;
   pendingReceivedRequests: number;
   favoritesCount: number;

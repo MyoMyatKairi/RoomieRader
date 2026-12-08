@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   handleFirestoreError,
@@ -46,6 +47,14 @@ import type {
   RoommateUserType,
   RoomPreferencesData,
 } from '../shared/types.ts';
+import { limitsFor, PlanLimitError, splitMatchesByPlan } from '../shared/plans.ts';
+import {
+  currentMonthKey,
+  fetchPremiumMemberIds,
+  fetchUsage,
+  hasActivePremium,
+  requestsUsedThisMonth,
+} from './premiumService.ts';
 
 function toIso(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
@@ -1195,6 +1204,7 @@ export async function fetchComputedMatches(
       }
     }
 
+    const premiumIds = await fetchPremiumMemberIds();
     return computeFirestoreMatches({
       selfProfile,
       selfAnswers,
@@ -1205,10 +1215,29 @@ export async function fetchComputedMatches(
       connectionsByOtherId,
       blockedIds,
       strictOppositeUserType: !options?.includeSameUserType,
-    });
+    }).map((m) => ({ ...m, isPremium: premiumIds.has(m.candidateUserId) }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'profiles');
   }
+}
+
+/** Whether the signed-in user is the administrator `uid`, who has no plan limits. */
+async function isSignedInAdmin(uid: string): Promise<boolean> {
+  return auth.currentUser?.uid === uid && checkIsAdmin(auth.currentUser);
+}
+
+async function removeFavorite(uid: string, targetUserId: string): Promise<void> {
+  const usage = await fetchUsage(uid);
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'favorites', `${uid}_${targetUserId}`));
+  if (usage.favoriteIds.includes(targetUserId)) {
+    batch.set(doc(db, 'usage', uid), {
+      ...usage,
+      favoriteIds: usage.favoriteIds.filter((id) => id !== targetUserId),
+      lastFavoriteId: targetUserId,
+    });
+  }
+  await batch.commit();
 }
 
 export async function toggleFavoriteTarget(uid: string, targetUserId: string): Promise<boolean> {
@@ -1217,16 +1246,36 @@ export async function toggleFavoriteTarget(uid: string, targetUserId: string): P
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      await deleteDoc(ref);
+      await removeFavorite(uid, targetUserId);
       return false;
     }
-    await setDoc(ref, {
-      userId: uid,
-      targetUserId,
-      createdAt: serverTimestamp(),
-    });
+
+    const [usage, isPremium, isAdmin, saved] = await Promise.all([
+      fetchUsage(uid),
+      hasActivePremium(uid),
+      isSignedInAdmin(uid),
+      getDocs(query(collection(db, 'favorites'), where('userId', '==', uid))),
+    ]);
+    const limit = limitsFor(isPremium, isAdmin).favorites;
+    if (saved.size >= limit) {
+      throw new PlanLimitError(
+        `Free accounts can save ${limit} favorites. Remove one or upgrade to Premium.`
+      );
+    }
+
+    const batch = writeBatch(db);
+    batch.set(ref, { userId: uid, targetUserId, createdAt: serverTimestamp() });
+    if (!usage.favoriteIds.includes(targetUserId)) {
+      batch.set(doc(db, 'usage', uid), {
+        ...usage,
+        favoriteIds: [...usage.favoriteIds, targetUserId],
+        lastFavoriteId: targetUserId,
+      });
+    }
+    await batch.commit();
     return true;
   } catch (err) {
+    if (err instanceof PlanLimitError) throw err;
     handleFirestoreError(err, OperationType.WRITE, `favorites/${favId}`);
   }
 }
@@ -1347,6 +1396,21 @@ export async function sendConnectionRequest(
       }
     }
 
+    const [usage, isPremium, isAdmin] = await Promise.all([
+      fetchUsage(senderId),
+      hasActivePremium(senderId),
+      isSignedInAdmin(senderId),
+    ]);
+    const used = requestsUsedThisMonth(usage);
+    const limit = limitsFor(isPremium, isAdmin).requestsPerMonth;
+    if (used >= limit) {
+      throw new PlanLimitError(
+        isPremium
+          ? `You have used all ${limit} connection requests for this month.`
+          : `Free accounts can send ${limit} connection requests per month. Upgrade to Premium to send more.`
+      );
+    }
+
     const reqId = makeDocId('conn');
     // The security rules require this notification to share the request's ID.
     const notifId = reqId;
@@ -1361,6 +1425,12 @@ export async function sendConnectionRequest(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'usage', senderId), {
+      ...usage,
+      requestMonth: currentMonthKey(),
+      requestCount: used + 1,
+      lastRequestId: reqId,
+    });
     batch.set(doc(db, 'notifications', notifId), {
       userId: receiverId,
       actorId: senderId,
@@ -1374,7 +1444,10 @@ export async function sendConnectionRequest(
     await batch.commit();
     return reqId;
   } catch (err) {
-    if (err instanceof Error && (err.message.includes('already') || err.message.includes('yourself'))) {
+    if (
+      err instanceof PlanLimitError ||
+      (err instanceof Error && (err.message.includes('already') || err.message.includes('yourself')))
+    ) {
       throw err;
     }
     handleFirestoreError(err, OperationType.CREATE, 'connection_requests');
@@ -1737,7 +1810,10 @@ export async function markAllNotificationsRead(uid: string): Promise<void> {
   }
 }
 
-export async function fetchDashboardSummary(uid: string): Promise<DashboardSummary> {
+export async function fetchDashboardSummary(
+  uid: string,
+  isPremium: boolean
+): Promise<DashboardSummary> {
   const [{ completionPercent: profileCompletionPercent }, qData, matches, connections] =
     await Promise.all([
       fetchProfileAndPrefs(uid),
@@ -1780,7 +1856,8 @@ export async function fetchDashboardSummary(uid: string): Promise<DashboardSumma
     pendingReceivedRequests: pendingReceived.length,
     favoritesCount: savedProfiles.length,
     unreadMessagesCount,
-    topMatches: matches.slice(0, 4),
+    topMatches: splitMatchesByPlan(matches, isPremium).visible.slice(0, 4),
+    visibleMatches: splitMatchesByPlan(matches, isPremium).visible.length,
     recentRequests: pendingReceived.slice(0, 5),
     savedProfiles: savedProfiles.slice(0, 4),
   };
@@ -1842,7 +1919,7 @@ export async function blockTargetUser(
       createdAt: serverTimestamp(),
     });
     try {
-      await deleteDoc(doc(db, 'favorites', `${blockerId}_${blockedUserId}`));
+      await removeFavorite(blockerId, blockedUserId);
     } catch {
       // ignore if not favorited
     }
@@ -1861,6 +1938,10 @@ export async function unblockTargetUser(blockerId: string, blockedUserId: string
 }
 
 export async function deleteOwnAccountRecords(uid: string): Promise<void> {
+  const subscription = (await getDoc(doc(db, 'subscriptions', uid))).data();
+  if (subscription?.cardRenews) {
+    throw new Error('Cancel your card subscription on the Premium page before deleting your account.');
+  }
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'profiles', uid));

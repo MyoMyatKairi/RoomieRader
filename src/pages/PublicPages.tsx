@@ -95,7 +95,7 @@ export function PublicFooter({ onNavigate }: { onNavigate: (path: string) => voi
             <span>RoomieRader</span>
           </p>
           <p className="mt-1 text-xs text-stone-500 dark:text-rose-200/60">
-            Find Your Lovely Roommate in Bangkok. Live Better Together.
+            Better roommates start with better matches.
           </p>
           <p className="mt-1 text-xs text-stone-500 dark:text-rose-200/60">
             Developed by kairi
@@ -154,15 +154,15 @@ export function LandingPage({
           <div className="grid grid-cols-1 items-stretch gap-12 lg:grid-cols-12">
             <div className="flex flex-col justify-center lg:col-span-6">
               <p className="text-xs font-medium tracking-wide text-rose-600 dark:text-rose-400">
-                Warm, questionnaire-driven roommate compatibility in Bangkok
+                Roommate matching in Bangkok
               </p>
               <h1 className="mt-4 font-display text-balance text-4xl font-semibold tracking-tight text-stone-950 dark:text-rose-50 sm:text-5xl lg:text-[3.25rem] lg:leading-[1.08]">
-                Find Your Lovely Roommate. Live Better Together.
+                Better Roommates Start with Better Matches.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-stone-600 dark:text-rose-200/75">
                 Stop guessing from vague room listings. RoomieRader compares sleep schedules,
-                cleanliness standards, work-from-home needs, and monthly THB budgets—then explains
-                exactly why two people will thrive under one roof.
+                cleanliness habits, work-from-home needs, and monthly budgets, then shows you where
+                you match and where you might clash.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">

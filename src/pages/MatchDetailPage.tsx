@@ -26,6 +26,9 @@ import {
   Textarea,
 } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { usePremium } from '../context/PremiumContext.tsx';
+import { LockedMatches, PremiumBadge, showActionError } from '../components/Premium.tsx';
+import { splitMatchesByPlan } from '../shared/plans.ts';
 import {
   blockTargetUser,
   fetchComputedMatches,
@@ -43,7 +46,9 @@ export function MatchDetailPage({
   candidateUserId: string;
   onNavigate: (path: string) => void;
 }) {
-  const { user, profile } = useAuth();
+  const { user, profile, roomPreferences } = useAuth();
+  const { isPremium, premiumReady } = usePremium();
+  const [lockedCount, setLockedCount] = useState(0);
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -59,12 +64,24 @@ export function MatchDetailPage({
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
 
   const loadDetail = () => {
-    if (!user) return;
+    if (!user || !premiumReady) return;
     setLoading(true);
     fetchComputedMatches(user.id, { includeSameUserType: true })
       .then((list) => {
         const found = list.find((m) => m.candidateUserId === candidateUserId) || null;
-        setMatch(found);
+        // Free accounts can open their included matches, plus anyone already saved or connected.
+        const plan = splitMatchesByPlan(
+          list.filter((m) => m.userType !== roomPreferences?.userType),
+          isPremium
+        );
+        const allowed =
+          found &&
+          (isPremium ||
+            found.isFavorited ||
+            found.connectionStatus !== 'none' ||
+            plan.visible.some((m) => m.candidateUserId === found.candidateUserId));
+        setLockedCount(found && !allowed ? plan.lockedCount : 0);
+        setMatch(allowed ? found : null);
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Unable to load match'))
       .finally(() => setLoading(false));
@@ -72,7 +89,7 @@ export function MatchDetailPage({
 
   useEffect(() => {
     loadDetail();
-  }, [candidateUserId, user]);
+  }, [candidateUserId, user, isPremium, premiumReady]);
 
   const handleToggleFavorite = async () => {
     if (!match || !user) return;
@@ -81,7 +98,7 @@ export function MatchDetailPage({
       setMatch({ ...match, isFavorited });
       toast.success(isFavorited ? 'Saved to favorites.' : 'Removed from favorites.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update favorites');
+      showActionError(err, 'Unable to update favorites', onNavigate);
     }
   };
 
@@ -100,7 +117,7 @@ export function MatchDetailPage({
       setIntroMessage('');
       loadDetail();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to send connection request');
+      showActionError(err, 'Unable to send connection request', onNavigate);
     } finally {
       setSubmitting(false);
     }
@@ -152,6 +169,10 @@ export function MatchDetailPage({
     );
   }
 
+  if (lockedCount > 0) {
+    return <LockedMatches lockedCount={lockedCount} onNavigate={onNavigate} />;
+  }
+
   if (!match) {
     return (
       <div className="space-y-4">
@@ -192,6 +213,7 @@ export function MatchDetailPage({
                 {match.displayName}
                 {match.age !== null ? `, ${match.age}` : ''}
               </h2>
+              {match.isPremium && <PremiumBadge />}
               <p className="mt-1 text-sm text-stone-600 dark:text-rose-200/70">
                 {[match.occupation, match.currentCity ? `Currently in ${match.currentCity}` : null]
                   .filter(Boolean)

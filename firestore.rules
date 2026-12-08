@@ -85,6 +85,90 @@ service cloud.firestore {
         (data.type == 'message' && data.title.matches('New message from .*') && isConversationNotice(data));
     }
 
+    // ==================== PREMIUM & PLAN LIMITS ====================
+
+    // Only an admin or the payment server can write subscriptions.
+    function isPremium(uid) {
+      let path = /databases/$(database)/documents/subscriptions/$(uid);
+      return exists(path) && get(path).data.expiresAt > request.time;
+    }
+
+    function monthKey() {
+      return request.time.year() * 100 + request.time.month();
+    }
+
+    function emptyUsage() {
+      return {
+        'favoriteIds': [], 'requestMonth': 0, 'requestCount': 0,
+        'lastFavoriteId': '', 'lastRequestId': ''
+      };
+    }
+
+    function isValidUsageShape(data) {
+      return data.keys().hasAll(['favoriteIds', 'requestMonth', 'requestCount', 'lastFavoriteId', 'lastRequestId']) &&
+        data.keys().hasOnly(['favoriteIds', 'requestMonth', 'requestCount', 'lastFavoriteId', 'lastRequestId']) &&
+        data.favoriteIds is list && data.favoriteIds.size() <= 500 &&
+        data.requestMonth is int && data.requestCount is int &&
+        data.lastFavoriteId is string && data.lastRequestId is string;
+    }
+
+    // Counters may only move together with the favorite or request they count.
+    function isFavoriteAdded(uid, before, after) {
+      let favoritePath = /databases/$(database)/documents/favorites/$(uid + '_' + after.lastFavoriteId);
+      return after.favoriteIds == before.favoriteIds.concat([after.lastFavoriteId]) &&
+        !(after.lastFavoriteId in before.favoriteIds) &&
+        after.requestMonth == before.requestMonth &&
+        after.requestCount == before.requestCount &&
+        after.lastRequestId == before.lastRequestId &&
+        existsAfter(favoritePath) &&
+        (after.favoriteIds.size() <= 5 || isAdmin() || isPremium(uid));
+    }
+
+    function isFavoriteRemoved(uid, before, after) {
+      return after.lastFavoriteId in before.favoriteIds &&
+        after.favoriteIds == before.favoriteIds.removeAll([after.lastFavoriteId]) &&
+        after.requestMonth == before.requestMonth &&
+        after.requestCount == before.requestCount &&
+        after.lastRequestId == before.lastRequestId &&
+        !existsAfter(/databases/$(database)/documents/favorites/$(uid + '_' + after.lastFavoriteId));
+    }
+
+    function isRequestCounted(uid, before, after) {
+      let requestPath = /databases/$(database)/documents/connection_requests/$(after.lastRequestId);
+      return after.favoriteIds == before.favoriteIds &&
+        after.lastFavoriteId == before.lastFavoriteId &&
+        after.requestMonth == monthKey() &&
+        after.requestCount == (before.requestMonth == monthKey() ? before.requestCount + 1 : 1) &&
+        !exists(requestPath) &&
+        getAfter(requestPath).data.senderId == uid &&
+        (after.requestCount <= 5 || isAdmin() || (after.requestCount <= 30 && isPremium(uid)));
+    }
+
+    function isValidUsageChange(uid, before, after) {
+      return isValidUsageShape(after) && (
+        isRequestCounted(uid, before, after) ||
+        isFavoriteAdded(uid, before, after) ||
+        isFavoriteRemoved(uid, before, after)
+      );
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'plan', 'amount', 'reference', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'displayName', 'plan', 'amount', 'reference', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        ((data.plan == 'week' && data.amount == 59) || (data.plan == 'month' && data.amount == 149)) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 60 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
 
     function isValidAdminRecord(data) {
@@ -513,9 +597,15 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(favoriteId) &&
         isValidFavorite(incoming()) &&
         incoming().createdAt == request.time &&
+        favoriteId == request.auth.uid + '_' + incoming().targetUserId &&
+        incoming().targetUserId in getAfter(/databases/$(database)/documents/usage/$(request.auth.uid)).data.favoriteIds &&
         exists(/databases/$(database)/documents/profiles/$(incoming().targetUserId));
       allow update: if false;
-      allow delete: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid;
+      // A deleted favorite must also leave the usage record.
+      allow delete: if isSignedIn() && isValidId(favoriteId) && existing().userId == request.auth.uid && (
+        !existsAfter(/databases/$(database)/documents/usage/$(request.auth.uid)) ||
+        !(existing().targetUserId in getAfter(/databases/$(database)/documents/usage/$(request.auth.uid)).data.favoriteIds)
+      );
     }
 
     // 8. Connection Requests (Action-Based + Terminal Lock + Atomic Conversation Creation)
@@ -535,6 +625,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isActiveMember() &&
         isNotBlocked(incoming().senderId, incoming().receiverId) &&
+        getAfter(/databases/$(database)/documents/usage/$(request.auth.uid)).data.lastRequestId == requestId &&
         exists(/databases/$(database)/documents/profiles/$(incoming().receiverId));
       allow update: if isSignedIn() && isValidId(requestId) &&
         isValidConnectionRequest(incoming()) &&
@@ -664,6 +755,47 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 13. Plan usage counters. Never deletable by members, so limits can't be reset.
+    match /usage/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUsageChange(userId, emptyUsage(), incoming());
+      allow update: if isOwner(userId) && isValidUsageChange(userId, existing(), incoming());
+      allow delete: if isAdmin();
+    }
+
+    // 14. Subscriptions (private) and the public list of Premium members
+    match /subscriptions/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    match /premium_members/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() &&
+        incoming().keys().hasOnly(['userId', 'expiresAt']) &&
+        incoming().userId == userId &&
+        incoming().expiresAt is timestamp;
+      allow delete: if isAdmin();
+    }
+
+    // 15. Manual PromptPay payments awaiting approval
+    match /payment_requests/{paymentId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(paymentId) &&
+        isValidPaymentRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        existing().status == 'pending' &&
+        isValidPaymentRequest(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if false;
     }
 

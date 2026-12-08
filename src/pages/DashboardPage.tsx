@@ -13,6 +13,8 @@ import {
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/MatchCard.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { usePremium } from '../context/PremiumContext.tsx';
+import { showActionError } from '../components/Premium.tsx';
 import {
   fetchDashboardSummary,
   respondToConnectionRequest,
@@ -23,6 +25,7 @@ import type { DashboardSummary, MatchSummary } from '../shared/types.ts';
 
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user, profile } = useAuth();
+  const { isPremium, premiumReady } = usePremium();
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [connectTarget, setConnectTarget] = useState<MatchSummary | null>(null);
@@ -30,12 +33,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [sendingReq, setSendingReq] = useState(false);
 
   const loadDashboard = useCallback(() => {
-    if (!user) return;
-    fetchDashboardSummary(user.id)
+    if (!user || !premiumReady) return;
+    fetchDashboardSummary(user.id, isPremium)
       .then(setData)
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Unable to load dashboard'))
       .finally(() => setLoading(false));
-  }, [user]);
+  }, [user, isPremium, premiumReady]);
 
   useEffect(() => {
     loadDashboard();
@@ -48,7 +51,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       toast.success(isFavorited ? 'Saved to favorites.' : 'Removed from favorites.');
       loadDashboard();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update favorites');
+      showActionError(err, 'Unable to update favorites', onNavigate);
     }
   };
 
@@ -67,7 +70,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       setIntroMessage('');
       loadDashboard();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to send connection request');
+      showActionError(err, 'Unable to send connection request', onNavigate);
     } finally {
       setSendingReq(false);
     }
@@ -297,7 +300,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
               onClick={() => onNavigate('/discover')}
               className="text-xs font-medium text-rose-600 hover:underline dark:text-rose-400 whitespace-nowrap cursor-pointer"
             >
-              See all {data.totalMatches} matches
+              {data.visibleMatches < data.totalMatches
+                ? `Showing ${data.visibleMatches} of ${data.totalMatches} matches`
+                : `See all ${data.totalMatches} matches`}
             </button>
           )}
         </div>

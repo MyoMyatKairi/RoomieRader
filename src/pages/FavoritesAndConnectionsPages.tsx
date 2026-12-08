@@ -12,6 +12,7 @@ import {
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/MatchCard.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { showActionError } from '../components/Premium.tsx';
 import {
   fetchComputedMatches,
   fetchConnectionsList,
@@ -69,7 +70,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (path: string) => vo
       setIntroMessage('');
       loadFavorites();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to send request');
+      showActionError(err, 'Unable to send request', onNavigate);
     } finally {
       setSending(false);
     }

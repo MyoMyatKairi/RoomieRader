@@ -1,6 +1,7 @@
 import React from 'react';
 import { Bookmark, Check, Home, MessageSquare, Search, UserPlus } from 'lucide-react';
 import { Avatar, Button, Card, ScoreBar } from './ui/primitives.tsx';
+import { PremiumBadge } from './Premium.tsx';
 import { formatCurrency, formatShortDate, isSafeImageUrl } from '../lib/utils.ts';
 import type { MatchSummary } from '../shared/types.ts';
 
@@ -47,6 +48,7 @@ export function MatchCard({
                 {match.displayName}
                 {match.age !== null ? `, ${match.age}` : ''}
               </button>
+              {match.isPremium && <PremiumBadge />}
               <p className="truncate text-xs text-stone-500 dark:text-rose-200/60">
                 {match.occupation || 'RoomieRader Member'}
               </p>

@@ -458,6 +458,7 @@ export function computeFirestoreMatches(params: {
       sharedInterests: sharedInterests.slice(0, 6),
       lifestyleHighlights: lifestyleHighlights.slice(0, 4),
       isFavorited: favoriteSet.has(candidate.userId),
+      isPremium: false,
       connectionStatus: connInfo ? connInfo.status : 'none',
       connectionId: connInfo ? connInfo.id : null,
       connectionDirection: connInfo ? connInfo.direction : null,

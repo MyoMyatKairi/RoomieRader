@@ -12,6 +12,7 @@ import {
   Textarea,
 } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { AdminPayments } from '../components/AdminPayments.tsx';
 import {
   createAdminQuestion,
   fetchAdminDashboardData,
@@ -59,7 +60,7 @@ interface AdminReportRow {
 
 export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'overview' | 'questionnaire' | 'users' | 'reports'>('overview');
+  const [tab, setTab] = useState<'overview' | 'questionnaire' | 'users' | 'reports' | 'payments'>('overview');
   const [loading, setLoading] = useState(true);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -113,8 +114,8 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
     return (
       <EmptyState
         title="Administrator access required"
-        description="Unlock or claim administrator access in Settings to manage questionnaire categories, matching weights, users, and moderation reports."
-        action={<Button onClick={() => onNavigate('/settings')}>Go to Settings</Button>}
+        description="This page is only available to RoomieRader administrators."
+        action={<Button onClick={() => onNavigate('/dashboard')}>Back to Dashboard</Button>}
       />
     );
   }
@@ -259,6 +260,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
               { key: 'questionnaire', label: 'Questionnaire' },
               { key: 'users', label: `Users (${users.length})` },
               { key: 'reports', label: `Reports (${overview.openReports})` },
+              { key: 'payments', label: 'Payments' },
             ] as const
           ).map((t) => (
             <button
@@ -568,6 +570,8 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
           )}
         </div>
       )}
+
+      {tab === 'payments' && <AdminPayments />}
 
       {/* Create Question Modal */}
       <Modal

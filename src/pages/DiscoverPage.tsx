@@ -13,6 +13,9 @@ import {
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/MatchCard.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { usePremium } from '../context/PremiumContext.tsx';
+import { LockedMatches, PremiumBadge, showActionError } from '../components/Premium.tsx';
+import { splitMatchesByPlan } from '../shared/plans.ts';
 import {
   fetchComputedMatches,
   sendConnectionRequest,
@@ -24,6 +27,7 @@ const PAGE_SIZE = 8;
 
 export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user, profile, roomPreferences } = useAuth();
+  const { isPremium, isAdmin, premiumReady } = usePremium();
   const [allMatches, setAllMatches] = useState<MatchSummary[]>([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -70,12 +74,18 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
     return Array.from(set);
   }, [allMatches]);
 
+  // Filters only search the matches this plan includes.
+  const { visible: planMatches, lockedCount } = useMemo(
+    () => splitMatchesByPlan(allMatches, isPremium),
+    [allMatches, isPremium]
+  );
+
   const filteredMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     const budgetCeiling = maxBudget.trim() ? Number(maxBudget) : null;
     const minScoreNum = Number(minScore) || 0;
 
-    let list = allMatches.filter((m) => {
+    let list = planMatches.filter((m) => {
       if (q) {
         const hay = [
           m.displayName,
@@ -116,11 +126,9 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       list.sort((a, b) => b.maxBudget - a.maxBudget);
     } else if (sort === 'move_in') {
       list.sort((a, b) => (a.moveInDate || '9999').localeCompare(b.moveInDate || '9999'));
-    } else {
-      list.sort((a, b) => b.overallScore - a.overallScore);
     }
     return list;
-  }, [allMatches, search, city, maxBudget, roomArrangement, lifestyle, minScore, sort]);
+  }, [planMatches, search, city, maxBudget, roomArrangement, lifestyle, minScore, sort]);
 
   const total = filteredMatches.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -137,7 +145,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       );
       toast.success(isFavorited ? 'Saved to favorites.' : 'Removed from favorites.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to update favorite');
+      showActionError(err, 'Unable to update favorite', onNavigate);
     }
   };
 
@@ -156,7 +164,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       setIntroMessage('');
       fetchMatches();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to send request');
+      showActionError(err, 'Unable to send request', onNavigate);
     } finally {
       setSending(false);
     }
@@ -199,7 +207,17 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
           </p>
         </div>
         <p className="font-mono text-xs tabular-nums text-stone-500 dark:text-rose-200/60 shrink-0">
-          {total} {total === 1 ? 'candidate' : 'candidates'} found
+          {loading || !premiumReady ? (
+            'Loading matches...'
+          ) : isAdmin ? (
+            `All ${allMatches.length} matches`
+          ) : isPremium ? (
+            <span className="inline-flex items-center gap-2">
+              <PremiumBadge /> all {allMatches.length} matches unlocked
+            </span>
+          ) : (
+            `Free plan: ${planMatches.length} of ${allMatches.length} matches`
+          )}
         </p>
       </div>
 
@@ -320,7 +338,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       </Card>
 
       {/* Results Grid */}
-      {loading ? (
+      {loading || !premiumReady ? (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <Skeleton className="h-72" />
           <Skeleton className="h-72" />
@@ -378,6 +396,10 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             </div>
           )}
         </>
+      )}
+
+      {!loading && premiumReady && lockedCount > 0 && (
+        <LockedMatches lockedCount={lockedCount} onNavigate={onNavigate} />
       )}
 
       <Modal

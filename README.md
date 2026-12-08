@@ -25,6 +25,53 @@ Find a compatible roommate in Bangkok. RoomieRader compares daily routines, habi
 
 Admins can change the weights and manage questions.
 
+## Free and Premium plans
+
+| | Free | Premium |
+| --- | --- | --- |
+| Matches in Discover | 3 | All |
+| Connection requests per month | 5 | 30 |
+| Saved favorites | 5 | Unlimited |
+| Listed first, with a badge | No | Yes |
+
+Premium costs 59 THB for 7 days or 149 THB for 30 days. Prices and limits are in `src/shared/plans.ts`. Request, favorite and price rules are also enforced in `firestore.rules`, so change both together. The Discover limit is applied in the app only. Months reset on the 1st at 07:00 Bangkok time.
+
+**Publish `firestore.rules` before using this version.** Without the new rules, saving favorites and sending requests fail.
+
+### PromptPay (manual approval)
+
+1. Save your PromptPay QR image as `public/promptpay-qr.png`.
+2. Set `PROMPTPAY.accountName` in `src/shared/plans.ts`.
+3. When a member reports a transfer, check your bank app, then approve it in **Admin Dashboard → Payments**.
+
+### Card subscription (Stripe)
+
+Card buttons stay disabled until this is set up. It needs a Stripe account and the Firebase **Blaze** plan.
+
+1. In Stripe, create two recurring prices in THB: 59 every 7 days and 149 every 30 days. Turn on the customer portal.
+2. Create `functions/.env`:
+
+   ```
+   STRIPE_PRICE_WEEK=price_...
+   STRIPE_PRICE_MONTH=price_...
+   APP_ORIGINS=https://your-domain.com,http://localhost:3000
+   ```
+
+3. Store the secret key, then deploy:
+
+   ```bash
+   cd functions && npm install && cd ..
+   npx firebase-tools login
+   npx firebase-tools functions:secrets:set STRIPE_SECRET_KEY --project YOUR_PROJECT_ID
+   npx firebase-tools functions:secrets:set STRIPE_WEBHOOK_SECRET --project YOUR_PROJECT_ID
+   npx firebase-tools deploy --only functions --project YOUR_PROJECT_ID
+   ```
+
+4. In Stripe, add a webhook to the deployed `stripeWebhook` URL for the `customer.subscription.created`, `updated` and `deleted` events. Set its signing secret as `STRIPE_WEBHOOK_SECRET` and deploy again. For the first deploy, any placeholder value works.
+5. Set `CARD_PAYMENTS_ENABLED` to `true` in `src/shared/plans.ts`.
+
+Test with Stripe test keys before using live keys.
+
 ## Tech stack
 
 React 19, TypeScript, Vite, Tailwind CSS 4, Firebase Authentication and Cloud Firestore.
