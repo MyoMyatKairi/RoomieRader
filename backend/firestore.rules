@@ -34,14 +34,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'kairi31myomyat@gmail.com';
-    }
-
+    // Admins are identified only by a document at /admins/{uid}. The first
+    // admin is created once, outside the app (Firebase console or Admin SDK).
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     // Suspended and deactivated members cannot contact others.
@@ -436,7 +432,7 @@ service cloud.firestore {
     // 1. Admins Registry
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(uid) && isValidAdminRecord(incoming()) && incoming().uid == uid && incoming().grantedAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
@@ -445,7 +441,7 @@ service cloud.firestore {
     // 2. Private User Accounts (PII Isolated)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
         isValidUserPrivateAccount(incoming(), userId) &&
         incoming().status == 'active' &&
@@ -480,7 +476,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         (resource.data.isDiscoverable == true && resource.data.status == 'active') ||
-        isBootstrappedAdmin()
+        isAdmin()
       );
       allow create: if isSignedIn() && isValidId(userId) &&
         isValidPublicProfile(incoming(), userId) &&
@@ -525,7 +521,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(categoryId) && (
         isAdmin() || (resource != null && existing().isActive == true)
       );
-      allow list: if isSignedIn() && (resource.data.isActive == true || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.isActive == true || isAdmin());
       allow create: if isAdmin() && isValidId(categoryId) &&
         isValidQuestionCategory(incoming()) &&
         incoming().createdAt == request.time &&
@@ -545,7 +541,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(questionId) && (
         isAdmin() || (resource != null && existing().isActive == true)
       );
-      allow list: if isSignedIn() && (resource.data.isActive == true || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.isActive == true || isAdmin());
       allow create: if isAdmin() && isValidId(questionId) &&
         isValidQuestion(incoming()) &&
         incoming().createdAt == request.time &&
@@ -571,7 +567,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         resource.data.isDiscoverable == true ||
-        isBootstrappedAdmin()
+        isAdmin()
       );
       allow create: if isSignedIn() && isValidId(userId) &&
         isValidQuestionnaireResponse(incoming(), userId) &&
@@ -614,7 +610,7 @@ service cloud.firestore {
         request.auth.uid in existing().participantIds || isAdmin()
       );
       allow list: if isSignedIn() && (
-        request.auth.uid in resource.data.participantIds || isBootstrappedAdmin()
+        request.auth.uid in resource.data.participantIds || isAdmin()
       );
       allow create: if isSignedIn() && isValidId(requestId) &&
         isValidConnectionRequest(incoming()) &&
@@ -739,7 +735,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(reportId) && (
         isAdmin() || (resource != null && existing().reporterId == request.auth.uid)
       );
-      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.reporterId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.reporterId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(reportId) &&
         isValidReport(incoming()) &&
         incoming().reporterId == request.auth.uid &&

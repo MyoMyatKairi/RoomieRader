@@ -17,7 +17,6 @@ import {
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   handleFirestoreError,
   OperationType,
@@ -232,12 +231,7 @@ function docToCandidateRecord(userId: string, d: Record<string, unknown>): Candi
 }
 
 export async function checkIsAdmin(firebaseUser: FirebaseUser): Promise<boolean> {
-  if (
-    firebaseUser.emailVerified &&
-    firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-  ) {
-    return true;
-  }
+  if (!firebaseUser.emailVerified) return false;
   try {
     const snap = await getDoc(doc(db, 'admins', firebaseUser.uid));
     return snap.exists();
@@ -1990,13 +1984,17 @@ export async function fetchAdminDashboardData(): Promise<{
   }[];
 }> {
   try {
-    const [categories, profilesSnap, usersSnap, connsSnap, reportsSnap] = await Promise.all([
+    const [categories, profilesSnap, usersSnap, connsSnap, reportsSnap, adminsSnap] = await Promise.all([
       fetchCategoriesAndQuestions(true),
       getDocs(collection(db, 'profiles')),
       getDocs(collection(db, 'users')),
       getDocs(collection(db, 'connection_requests')),
       getDocs(collection(db, 'reports')),
+      getDocs(collection(db, 'admins')),
     ]);
+
+    const adminUids = new Set<string>();
+    adminsSnap.forEach((d) => adminUids.add(d.id));
 
     const emailByUid = new Map<string, string>();
     usersSnap.forEach((d) => emailByUid.set(d.id, String(d.data().email || '')));
@@ -2027,7 +2025,7 @@ export async function fetchAdminDashboardData(): Promise<{
       usersList.push({
         id: d.id,
         email,
-        role: email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ? 'admin' : 'user',
+        role: adminUids.has(d.id) ? 'admin' : 'user',
         status,
         createdAt: toIso(data.createdAt),
         displayName: String(data.displayName || 'Unnamed'),

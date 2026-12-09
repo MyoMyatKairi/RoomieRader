@@ -102,7 +102,21 @@ The app reads its Firebase settings from `frontend/src/config/firebase-applet-co
 2. In **Authentication → Settings → Authorized domains**, add every domain you open the app from, including `localhost`.
 3. Create a Firestore database and set its ID as `firestoreDatabaseId` in the config file.
 4. Publish the contents of `backend/firestore.rules` to **that database** (Firestore → Rules).
-5. Set your admin email in both `frontend/src/services/firebase.ts` and `backend/firestore.rules`. The account must have a verified email.
+5. Create the first admin (see below). Admin access comes only from a document at `admins/{uid}`; no email address is stored in the code or the rules.
+
+### First admin
+
+Sign in once with the account that should be admin and copy its UID (Authentication → Users). The account must have a verified email. Then, in the Firestore console, open the `admins` collection and add a document whose ID is that UID with these fields:
+
+- `uid` (string): the same UID
+- `email` (string): the account email
+- `grantedAt` (timestamp): now
+
+Admins can add or remove other admins in the same collection. Do this before you publish the rules to a project that has no admin yet, or you will not be able to manage questions or payments.
+
+### Security tests
+
+`npm run test:rules` starts the Firestore emulator (needs Java 21+) and runs `backend/tests/`. It covers the attack payloads in `docs/security_spec.md`, the admin rules, and the Premium and payment rules. Run it after every change to `backend/firestore.rules`.
 
 Publish the rules again whenever `backend/firestore.rules` changes.
 
@@ -122,11 +136,12 @@ backend/              Firebase project
   functions/          Cloud Functions (Stripe, card sync)
   firestore.rules     Database security rules
   firebase.json
+  tests/              Firestore rules tests (emulator)
 shared/               Code used by frontend and backend logic: types, plans, matching engine
 docs/                 Security spec and data blueprint
 ```
 
-Scripts (run from the repo root): `npm run dev`, `npm run build`, `npm run lint`, `npm run test:backend`.
+Scripts (run from the repo root): `npm run dev`, `npm run build`, `npm run lint`, `npm run test:backend`, `npm run test:rules`.
 
 ## Security and privacy
 
