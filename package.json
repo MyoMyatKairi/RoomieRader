@@ -5,11 +5,13 @@
   "author": "kairi",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "dev": "vite --config frontend/vite.config.ts --port=3000 --host=0.0.0.0",
+    "build": "vite build --config frontend/vite.config.ts",
+    "preview": "vite preview --config frontend/vite.config.ts",
+    "clean": "rm -rf frontend/dist",
+    "lint": "tsc --noEmit -p frontend/tsconfig.json",
+    "test:backend": "cd backend/functions && npm test",
+    "emulators": "cd backend && npx firebase-tools emulators:start"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

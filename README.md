@@ -34,14 +34,14 @@ Admins can change the weights and manage questions.
 | Saved favorites | 5 | Unlimited |
 | Listed first, with a badge | No | Yes |
 
-Premium costs 59 THB for 7 days or 149 THB for 30 days. Prices and limits are in `src/shared/plans.ts`. Request, favorite and price rules are also enforced in `firestore.rules`, so change both together. The Discover limit is applied in the app only. Months reset on the 1st at 07:00 Bangkok time.
+Premium costs 59 THB for 7 days or 149 THB for 30 days. Prices and limits are in `shared/plans.ts`. Request, favorite and price rules are also enforced in `backend/firestore.rules`, so change both together. The Discover limit is applied in the app only. Months reset on the 1st at 07:00 Bangkok time.
 
-**Publish `firestore.rules` before using this version.** Without the new rules, saving favorites and sending requests fail.
+**Publish `backend/firestore.rules` before using this version.** Without the new rules, saving favorites and sending requests fail.
 
 ### PromptPay (manual approval)
 
 1. Save your PromptPay QR image as `public/promptpay-qr.png`.
-2. Set `PROMPTPAY.accountName` in `src/shared/plans.ts`.
+2. Set `PROMPTPAY.accountName` in `shared/plans.ts`.
 3. Members enter the transfer reference and upload a slip image. The **Payments** tab in the Admin Dashboard shows how many are waiting. View the slip, check your bank app, then approve or reject.
 
 ### Card subscription (Stripe)
@@ -49,7 +49,7 @@ Premium costs 59 THB for 7 days or 149 THB for 30 days. Prices and limits are in
 Card buttons stay disabled until this is set up. It needs a Stripe account and the Firebase **Blaze** plan.
 
 1. In Stripe, create two recurring prices in THB: 59 every 7 days and 149 every 30 days. Turn on the customer portal.
-2. Create `functions/.env`:
+2. Create `backend/functions/.env`:
 
    ```
    STRIPE_PRICE_WEEK=price_...
@@ -60,15 +60,15 @@ Card buttons stay disabled until this is set up. It needs a Stripe account and t
 3. Store the secret key, then deploy:
 
    ```bash
-   cd functions && npm install && cd ..
+   (cd backend/functions && npm install)
    npx firebase-tools login
-   npx firebase-tools functions:secrets:set STRIPE_SECRET_KEY --project YOUR_PROJECT_ID
-   npx firebase-tools functions:secrets:set STRIPE_WEBHOOK_SECRET --project YOUR_PROJECT_ID
-   npx firebase-tools deploy --only functions --project YOUR_PROJECT_ID
+   npx firebase-tools --config backend/firebase.json functions:secrets:set STRIPE_SECRET_KEY --project YOUR_PROJECT_ID
+   npx firebase-tools --config backend/firebase.json functions:secrets:set STRIPE_WEBHOOK_SECRET --project YOUR_PROJECT_ID
+   npx firebase-tools --config backend/firebase.json deploy --only functions --project YOUR_PROJECT_ID
    ```
 
 4. In Stripe, add a webhook to the deployed `stripeWebhook` URL for the `customer.subscription.created`, `updated` and `deleted` events. Set its signing secret as `STRIPE_WEBHOOK_SECRET` and deploy again. For the first deploy, any placeholder value works.
-5. Set `CARD_PAYMENTS_ENABLED` to `true` in `src/shared/plans.ts`.
+5. Set `CARD_PAYMENTS_ENABLED` to `true` in `shared/plans.ts`.
 
 Test with Stripe test keys before using live keys.
 
@@ -96,27 +96,37 @@ Open <http://localhost:3000>.
 
 ## Firebase setup
 
-The app reads its Firebase settings from `firebase-applet-config.json`. To use your own Firebase project, replace the values in that file, then:
+The app reads its Firebase settings from `frontend/src/config/firebase-applet-config.json`. To use your own Firebase project, replace the values in that file, then:
 
 1. In **Authentication → Sign-in method**, enable **Google** and **Email/Password**.
 2. In **Authentication → Settings → Authorized domains**, add every domain you open the app from, including `localhost`.
 3. Create a Firestore database and set its ID as `firestoreDatabaseId` in the config file.
-4. Publish the contents of `firestore.rules` to **that database** (Firestore → Rules).
-5. Set your admin email in both `src/lib/firebase.ts` and `firestore.rules`. The account must have a verified email.
+4. Publish the contents of `backend/firestore.rules` to **that database** (Firestore → Rules).
+5. Set your admin email in both `frontend/src/services/firebase.ts` and `backend/firestore.rules`. The account must have a verified email.
 
-Publish the rules again whenever `firestore.rules` changes.
+Publish the rules again whenever `backend/firestore.rules` changes.
 
 ## Project structure
 
 ```text
-src/
-  components/   Shared layout and UI
-  context/      Authentication and theme state
-  lib/          Firebase access, matching engine, seed data
-  pages/        Application screens
-  shared/       TypeScript types
-firestore.rules Database security rules
+frontend/             React + Vite app
+  src/app/            Entry (main.tsx), root App, global CSS
+  src/pages/          Application screens
+  src/components/     layout/, ui/, match/, premium/, admin/, common/
+  src/context/        Authentication, premium and theme state
+  src/services/       Firebase init and Firestore/premium data access
+  src/data/           Seed data
+  src/lib/            UI helpers
+  src/config/         Firebase web config
+backend/              Firebase project
+  functions/          Cloud Functions (Stripe, card sync)
+  firestore.rules     Database security rules
+  firebase.json
+shared/               Code used by frontend and backend logic: types, plans, matching engine
+docs/                 Security spec and data blueprint
 ```
+
+Scripts (run from the repo root): `npm run dev`, `npm run build`, `npm run lint`, `npm run test:backend`.
 
 ## Security and privacy
 

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>RoomieRader — Better Roommates Start with Better Matches</title>
+    <meta
+      name="description"
+      content="Discover compatible roommates in Bangkok through lifestyle, routine, cleanliness, and shared-cost matching on RoomieRader."
+    />
+    <meta property="og:title" content="RoomieRader — Better Roommates Start with Better Matches" />
+    <meta
+      property="og:description"
+      content="Discover compatible roommates in Bangkok based on daily routines, habits, social preferences, and accommodation needs."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=Fraunces:opsz,wght@9..144,500..700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var c = localStorage.getItem('roomierader-color-theme');
+          if (c === 'rose' || c === 'green' || c === 'blue') {
+            document.documentElement.dataset.colorTheme = c;
+          }
+          var m = localStorage.getItem('roomierader-theme-mode');
+          if (m === 'dark' || (!m && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-canvas text-stone-900 dark:bg-canvas-dark dark:text-rose-50 antialiased selection:bg-rose-500/20 selection:text-rose-900 dark:selection:text-rose-200">
+    <div id="root"></div>
+    <script type="module" src="/src/app/main.tsx"></script>
+  </body>
+</html>
