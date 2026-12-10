@@ -7,13 +7,21 @@ import {
   EmptyState,
   Input,
   Modal,
+  ScrollTabs,
   Select,
   Skeleton,
   Textarea,
 } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { AdminPayments } from '../components/admin/AdminPayments.tsx';
-import { subscribePendingPaymentCount } from '../services/premiumService.ts';
+import {
+  fetchAllSubscriptions,
+  grantPremium,
+  isActive,
+  revokePremium,
+  subscribePendingPaymentCount,
+  type Subscription,
+} from '../services/premiumService.ts';
 import {
   createAdminQuestion,
   fetchAdminDashboardData,
@@ -22,7 +30,8 @@ import {
   updateAdminQuestion,
   updateAdminUserStatus,
 } from '../services/firestoreService.ts';
-import { formatTimestamp } from '../lib/utils.ts';
+import { formatFullDate, formatTimestamp } from '../lib/utils.ts';
+import { PREMIUM_PLANS, type PlanId } from '@shared/plans.ts';
 import type { MatchRule, QuestionCategoryItem, QuestionType } from '@shared/types.ts';
 
 interface AdminOverview {
@@ -63,6 +72,11 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
   const { user } = useAuth();
   const [tab, setTab] = useState<'overview' | 'questionnaire' | 'users' | 'reports' | 'payments'>('overview');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [subscriptions, setSubscriptions] = useState<Map<string, Subscription>>(new Map());
+  const [grantFor, setGrantFor] = useState<AdminUserRow | null>(null);
+  const [grantPlan, setGrantPlan] = useState<PlanId>('month');
+  const [planBusy, setPlanBusy] = useState(false);
   const [pendingPayments, setPendingPayments] = useState(0);
 
   useEffect(() => {
@@ -97,7 +111,15 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
       return;
     }
     try {
-      const data = await fetchAdminDashboardData();
+      setLoadError('');
+      const [data, subs] = await Promise.all([
+        fetchAdminDashboardData(),
+        fetchAllSubscriptions().catch((err) => {
+          toast.error(err instanceof Error ? err.message : 'Unable to load subscriptions');
+          return new Map<string, Subscription>();
+        }),
+      ]);
+      setSubscriptions(subs);
       setOverview(data.overview);
       setCategories(data.categories);
       const wMap: Record<string, number> = {};
@@ -107,11 +129,14 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
       setUsers(data.users);
       setReports(data.reports);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load admin data');
+      const message = err instanceof Error ? err.message : 'Unable to load admin data';
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
-  }, [user?.role, newCategoryId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role]);
 
   useEffect(() => {
     loadAll();
@@ -243,8 +268,53 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
     }
   };
 
-  if (loading || !overview) {
+  const handleGrant = async () => {
+    if (!grantFor) return;
+    setPlanBusy(true);
+    try {
+      const until = await grantPremium(grantFor.id, grantPlan);
+      toast.success(`${grantFor.displayName} is Premium until ${formatFullDate(until)}.`);
+      setGrantFor(null);
+      loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to upgrade user');
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const handleRevoke = async (u: AdminUserRow) => {
+    if (!window.confirm(`Move ${u.displayName} back to the Free plan now?`)) return;
+    try {
+      await revokePremium(u.id);
+      toast.success(`${u.displayName} is back on the Free plan.`);
+      loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to change plan');
+    }
+  };
+
+  if (loading) {
     return <Skeleton className="h-96 w-full" />;
+  }
+
+  if (!overview) {
+    return (
+      <EmptyState
+        title="Unable to load the admin dashboard"
+        description={loadError || 'Something went wrong while loading admin data.'}
+        action={
+          <Button
+            onClick={() => {
+              setLoading(true);
+              loadAll();
+            }}
+          >
+            Try again
+          </Button>
+        }
+      />
+    );
   }
 
   return (
@@ -260,7 +330,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl bg-rose-100/70 p-1 border border-rose-200/80 dark:bg-card-dark dark:border-border-dark">
+        <ScrollTabs activeKey={tab} role="tablist" className="inline-flex items-center gap-1 rounded-xl bg-rose-100/70 p-1 border border-rose-200/80 dark:bg-card-dark dark:border-border-dark">
           {(
             [
               { key: 'overview', label: 'Overview & Weights' },
@@ -273,8 +343,10 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
             <button
               key={t.key}
               type="button"
+              role="tab"
+              aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap md:py-1.5 md:text-xs transition-colors cursor-pointer ${
                 tab === t.key
                   ? 'bg-white text-rose-700 shadow-xs dark:bg-hover-dark dark:text-rose-100'
                   : 'text-stone-600 hover:text-stone-950 dark:text-rose-200/70 dark:hover:text-rose-50'
@@ -283,7 +355,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
               {t.label}
             </button>
           ))}
-        </div>
+        </ScrollTabs>
       </div>
 
       {/* Tab 1: Overview & Category Weights */}
@@ -298,7 +370,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
               { label: 'Messages Sent', value: overview.totalMessages },
               { label: 'Open Reports', value: overview.openReports },
             ].map((stat) => (
-              <Card key={stat.label} className="p-4">
+              <Card key={stat.label} className="p-3.5 sm:p-4">
                 <p className="text-xs text-stone-500 dark:text-rose-200/65">{stat.label}</p>
                 <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-stone-950 dark:text-rose-50">
                   {stat.value}
@@ -307,7 +379,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
             ))}
           </div>
 
-          <Card className="p-6">
+          <Card className="p-4 sm:p-6">
             <div className="flex flex-col justify-between gap-4 border-b border-rose-100 pb-4 dark:border-border-dark sm:flex-row sm:items-center">
               <div>
                 <h3 className="font-display text-base font-semibold text-stone-950 dark:text-rose-50">
@@ -447,7 +519,7 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
       {/* Tab 3: User Management */}
       {tab === 'users' && (
         <Card className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="table-cards w-full text-left text-sm">
             <thead className="border-b border-rose-200/80 bg-rose-50/60 text-xs text-stone-500 dark:border-border-dark dark:bg-subtle-dark dark:text-rose-200/65">
               <tr>
                 <th className="px-4 py-3 font-medium">User</th>
@@ -455,32 +527,58 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
                 <th className="px-4 py-3 font-medium">Onboarding</th>
                 <th className="px-4 py-3 font-medium">Role</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Plan</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rose-100 dark:divide-border-dark">
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-rose-50/40 dark:hover:bg-hover-dark/50 transition-colors">
-                  <td className="px-4 py-3">
+                  <td data-label="" className="px-4 py-3">
                     <p className="font-medium text-stone-900 dark:text-rose-50">
                       {u.displayName || 'Unnamed'}
                     </p>
                     <p className="text-xs text-stone-500 dark:text-rose-200/65">{u.email}</p>
                   </td>
-                  <td className="px-4 py-3 text-xs text-stone-600 dark:text-rose-200/75">
+                  <td data-label="Location" className="px-4 py-3 text-xs text-stone-600 dark:text-rose-200/75">
                     {u.preferredLocation || '—'}
                   </td>
-                  <td className="px-4 py-3 text-xs text-stone-600 dark:text-rose-200/75">
+                  <td data-label="Onboarding" className="px-4 py-3 text-xs text-stone-600 dark:text-rose-200/75">
                     {u.profileCompleted && u.questionnaireCompleted ? 'Complete' : 'In Progress'}
                   </td>
-                  <td className="px-4 py-3 text-xs capitalize text-stone-700 dark:text-rose-100/85">
+                  <td data-label="Role" className="px-4 py-3 text-xs capitalize text-stone-700 dark:text-rose-100/85">
                     {u.role}
                   </td>
-                  <td className="px-4 py-3 text-xs capitalize text-stone-700 dark:text-rose-100/85">
+                  <td data-label="Status" className="px-4 py-3 text-xs capitalize text-stone-700 dark:text-rose-100/85">
                     {u.status}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-2">
+                  <td data-label="Plan" className="px-4 py-3 text-xs text-stone-700 dark:text-rose-100/85">
+                    {u.role === 'admin' ? (
+                      'Admin'
+                    ) : isActive(subscriptions.get(u.id) ?? null) ? (
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                        Premium
+                        <span className="block font-normal text-stone-500 dark:text-rose-200/60">
+                          until {formatFullDate(subscriptions.get(u.id)!.expiresAt)}
+                        </span>
+                      </span>
+                    ) : (
+                      'Free'
+                    )}
+                  </td>
+                  <td data-label="Actions" className="px-4 py-3 text-right">
+                    <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                      {u.role !== 'admin' &&
+                        !u.id.startsWith('seed_') &&
+                        (isActive(subscriptions.get(u.id) ?? null) ? (
+                          <Button size="sm" variant="outline" onClick={() => handleRevoke(u)}>
+                            Set to Free
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" onClick={() => setGrantFor(u)}>
+                            Make Premium
+                          </Button>
+                        ))}
                       {u.status === 'active' ? (
                         <Button
                           size="sm"
@@ -579,6 +677,31 @@ export function AdminPage({ onNavigate }: { onNavigate: (path: string) => void }
       )}
 
       {tab === 'payments' && <AdminPayments pendingCount={pendingPayments} />}
+
+      <Modal
+        open={Boolean(grantFor)}
+        onClose={() => setGrantFor(null)}
+        title="Upgrade to Premium"
+        description={grantFor ? `Give ${grantFor.displayName} Premium without a payment. Use Payments to confirm a member's transfer.` : ''}
+      >
+        <div className="space-y-4">
+          <Select value={grantPlan} onChange={(e) => setGrantPlan(e.target.value as PlanId)}>
+            {(Object.keys(PREMIUM_PLANS) as PlanId[]).map((id) => (
+              <option key={id} value={id}>
+                {PREMIUM_PLANS[id].name}
+              </option>
+            ))}
+          </Select>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setGrantFor(null)}>
+              Cancel
+            </Button>
+            <Button disabled={planBusy} onClick={handleGrant}>
+              {planBusy ? 'Saving...' : 'Upgrade'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Create Question Modal */}
       <Modal
