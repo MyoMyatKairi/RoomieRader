@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Moon, ShieldCheck, SlidersHorizontal, Sun, Users } from 'lucide-react';
-import { Button, Card, ScoreBar } from '../components/ui/primitives.tsx';
+import { ArrowRight, Check, Menu, Moon, X, ShieldCheck, SlidersHorizontal, Sun, Users } from 'lucide-react';
+import { Button, Card, ScoreBar, ScrollTabs } from '../components/ui/primitives.tsx';
 import { Logo } from '../components/common/Logo.tsx';
 import { ThemeSwitcher } from '../components/layout/ThemeSwitcher.tsx';
 import { COLOR_THEMES, useTheme } from '../context/ThemeContext.tsx';
@@ -19,67 +19,87 @@ export function PublicHeader({
   onNavigate: (path: string) => void;
   isAuthenticated: boolean;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const links = [
+    { path: '/how-it-works', label: 'How It Works' },
+    { path: '/about', label: 'About' },
+    { path: '/privacy', label: 'Privacy' },
+    {
+      path: isAuthenticated ? '/dashboard' : '/login',
+      label: isAuthenticated ? 'Dashboard' : 'Sign In',
+    },
+  ];
+  const go = (path: string) => {
+    setMenuOpen(false);
+    onNavigate(path);
+  };
+
   return (
     <header className="sticky top-0 z-30 border-b border-rose-200/70 bg-canvas/90 backdrop-blur-md dark:border-border-dark dark:bg-canvas-dark/90">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6">
-        {/* Zone 1: Single-line Brand Wordmark */}
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 md:gap-8">
         <button
           type="button"
-          onClick={() => onNavigate('/')}
+          onClick={() => go('/')}
           className="inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight text-stone-950 dark:text-rose-50 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Logo className="h-6 w-6 text-rose-600 dark:text-rose-400 shrink-0" />
           <span>RoomieRader</span>
         </button>
 
-        {/* Zone 2: 4 clean single-line navigation links */}
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-600 dark:text-rose-200/70">
-          <button
-            type="button"
-            onClick={() => onNavigate('/how-it-works')}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer ${
-              currentRoute === '/how-it-works' ? 'text-rose-700 dark:text-rose-300' : ''
-            }`}
-          >
-            How It Works
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/about')}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer ${
-              currentRoute === '/about' ? 'text-rose-700 dark:text-rose-300' : ''
-            }`}
-          >
-            About
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/privacy')}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer ${
-              currentRoute === '/privacy' ? 'text-rose-700 dark:text-rose-300' : ''
-            }`}
-          >
-            Privacy
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate(isAuthenticated ? '/dashboard' : '/login')}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer"
-          >
-            {isAuthenticated ? 'Dashboard' : 'Sign In'}
-          </button>
+          {links.map((l) => (
+            <button
+              key={l.label}
+              type="button"
+              onClick={() => go(l.path)}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer ${
+                currentRoute === l.path ? 'text-rose-700 dark:text-rose-300' : ''
+              }`}
+            >
+              {l.label}
+            </button>
+          ))}
         </nav>
 
-        {/* Zone 3: 1 primary CTA */}
-        <div className="shrink-0">
-          <Button
-            size="sm"
-            onClick={() => onNavigate(isAuthenticated ? '/dashboard' : '/register')}
-          >
+        <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" onClick={() => go(isAuthenticated ? '/dashboard' : '/register')}>
             {isAuthenticated ? 'Open Workspace' : 'Get Started'}
           </Button>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-stone-700 hover:bg-rose-50 dark:text-rose-100 dark:hover:bg-hover-dark md:hidden cursor-pointer"
+          >
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div className="border-t border-rose-200/70 bg-canvas px-4 pb-5 pt-2 dark:border-border-dark dark:bg-canvas-dark md:hidden">
+          <nav className="flex flex-col">
+            {links.map((l) => (
+              <button
+                key={l.label}
+                type="button"
+                onClick={() => go(l.path)}
+                className={`flex min-h-12 items-center rounded-xl px-3 text-left text-base font-medium cursor-pointer ${
+                  currentRoute === l.path
+                    ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                    : 'text-stone-700 hover:bg-rose-50 dark:text-rose-100/85 dark:hover:bg-hover-dark'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </nav>
+          <div className="mt-3 flex items-center gap-2 px-1">
+            <ThemeSwitcher align="left" />
+          </div>
+        </div>
+      )}
     </header>
   );
 }
@@ -88,7 +108,7 @@ export function PublicFooter({ onNavigate }: { onNavigate: (path: string) => voi
   const { theme, toggleTheme } = useTheme();
   return (
     <footer className="border-t border-rose-200/70 dark:border-border-dark bg-white/80 dark:bg-input-dark">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-10 md:flex-row md:items-center md:justify-between">
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-stone-950 dark:text-rose-50">
             <Logo className="h-5 w-5 text-rose-600 dark:text-rose-400" />
@@ -150,7 +170,7 @@ export function LandingPage({
     <div className="min-h-screen flex flex-col">
       <main className="flex-1">
         {/* Hero Split Section */}
-        <section className="mx-auto max-w-6xl px-6 pt-14 pb-16 lg:pt-20 lg:pb-24">
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-14 pb-16 lg:pt-20 lg:pb-24">
           <div className="grid grid-cols-1 items-stretch gap-12 lg:grid-cols-12">
             <div className="flex flex-col justify-center lg:col-span-6">
               <p className="text-xs font-medium tracking-wide text-rose-600 dark:text-rose-400">
@@ -196,7 +216,8 @@ export function LandingPage({
                 <span className="text-xs font-medium text-stone-500 dark:text-rose-200/65 mr-1">
                   Color theme:
                 </span>
-                <div
+                <ScrollTabs
+                  activeKey={colorTheme}
                   role="radiogroup"
                   aria-label="Choose color theme"
                   className="inline-flex items-center gap-1 rounded-xl border border-rose-200/80 bg-white/80 p-1 dark:border-border-strong-dark dark:bg-card-dark"
@@ -225,7 +246,7 @@ export function LandingPage({
                       </button>
                     );
                   })}
-                </div>
+                </ScrollTabs>
               </div>
             </div>
 
@@ -287,7 +308,7 @@ export function LandingPage({
 
         {/* Mechanism Section: Weighted Compatibility Breakdown */}
         <section className="border-t border-rose-200/70 bg-white/85 py-20 dark:border-border-dark dark:bg-sidebar-dark">
-          <div className="mx-auto max-w-6xl px-6">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="max-w-2xl">
               <h2 className="font-display text-balance text-2xl font-semibold tracking-tight text-stone-950 dark:text-rose-50 sm:text-3xl">
                 Transparent compatibility grounded in your answers
@@ -379,7 +400,7 @@ export function LandingPage({
         </section>
 
         {/* How It Works 3-Step Strip */}
-        <section className="mx-auto max-w-6xl px-6 py-20">
+        <section className="mx-auto max-w-6xl px-4 sm:px-6 py-20">
           <h2 className="font-display text-2xl font-semibold tracking-tight text-stone-950 dark:text-rose-50 sm:text-3xl">
             Three deliberate steps to a calmer home
           </h2>
@@ -528,7 +549,7 @@ export function StaticContentPage({
   const doc = content[page];
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
+    <main className="mx-auto max-w-3xl px-4 sm:px-6 py-12 sm:py-16">
       <h1 className="font-display text-3xl font-semibold tracking-tight text-stone-950 dark:text-rose-50 sm:text-4xl">
         {doc.title}
       </h1>

@@ -9,6 +9,7 @@ import {
   Modal,
   Skeleton,
   Textarea,
+  ScrollTabs,
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/match/MatchCard.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -212,13 +213,15 @@ export function ConnectionsPage({ onNavigate }: { onNavigate: (path: string) => 
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl bg-rose-50/90 p-1 dark:bg-subtle-dark border border-rose-200/80 dark:border-border-strong-dark">
+        <ScrollTabs activeKey={tab} role="tablist" className="inline-flex items-center gap-1 rounded-xl bg-rose-50/90 p-1 dark:bg-subtle-dark border border-rose-200/80 dark:border-border-strong-dark">
           {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
+              role="tab"
+              aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap md:py-1.5 md:text-xs transition-colors cursor-pointer ${
                 tab === t.key
                   ? 'bg-white text-rose-700 shadow-xs dark:bg-rose-500/20 dark:text-rose-200'
                   : 'text-stone-600 hover:text-rose-800 dark:text-rose-200/65 dark:hover:text-rose-50'
@@ -228,7 +231,7 @@ export function ConnectionsPage({ onNavigate }: { onNavigate: (path: string) => 
               <span className="ml-1 font-mono tabular-nums opacity-70">{t.count}</span>
             </button>
           ))}
-        </div>
+        </ScrollTabs>
       </div>
 
       {loading ? (

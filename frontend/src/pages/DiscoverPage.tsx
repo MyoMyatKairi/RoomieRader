@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { RotateCcw, Search } from 'lucide-react';
+import { RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import {
   Button,
   Card,
@@ -33,6 +33,8 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const filterHide = showFilters ? '' : 'max-sm:hidden';
   const [city, setCity] = useState('all');
   const [maxBudget, setMaxBudget] = useState('');
   const [roomArrangement, setRoomArrangement] = useState('all');
@@ -224,8 +226,9 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       {/* Filter Bar */}
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-rose-400/80" />
+          <div className="flex gap-2 sm:col-span-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-rose-400/80 md:top-3" />
             <Input
               placeholder="Search name, neighborhood, interest..."
               className="pl-9"
@@ -236,8 +239,20 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
               }}
             />
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="sm:hidden"
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+          </Button>
+          </div>
 
           <Select
+            className={filterHide}
             value={city}
             onChange={(e) => {
               setCity(e.target.value);
@@ -258,7 +273,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             min={500}
             max={300000}
             placeholder="Max budget (THB)"
-            className="font-mono tabular-nums"
+            className={`font-mono tabular-nums ${filterHide}`}
             value={maxBudget}
             onChange={(e) => {
               setMaxBudget(e.target.value);
@@ -267,6 +282,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
           />
 
           <Select
+            className={filterHide}
             value={lifestyle}
             onChange={(e) => {
               setLifestyle(e.target.value);
@@ -297,10 +313,10 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
           </Select>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rose-100 pt-3 dark:border-border-dark">
+        <div className={`mt-3 flex-wrap items-center justify-between gap-3 border-t ${showFilters ? 'flex' : 'hidden sm:flex'} border-rose-100 pt-3 dark:border-border-dark`}>
           <div className="flex flex-wrap items-center gap-3">
             <Select
-              className="h-9 w-auto text-xs"
+              className="w-full sm:w-auto md:h-9 md:text-xs"
               value={roomArrangement}
               onChange={(e) => {
                 setRoomArrangement(e.target.value);
@@ -315,7 +331,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             </Select>
 
             <Select
-              className="h-9 w-auto text-xs"
+              className="w-full sm:w-auto md:h-9 md:text-xs"
               value={minScore}
               onChange={(e) => {
                 setMinScore(e.target.value);

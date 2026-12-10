@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Ellipsis,
   MessageSquare,
   Moon,
   Settings,
@@ -93,6 +94,20 @@ export function WorkspaceLayout({
     onNavigate('/');
   };
 
+  const isActive = (path: string) =>
+    currentRoute === path || (path === '/discover' && currentRoute.startsWith('/matches/'));
+
+  const needsOnboarding =
+    (!profile?.profileCompleted || !profile?.questionnaireCompleted) &&
+    currentRoute !== '/onboarding';
+
+  const tabItems = [
+    { path: '/dashboard', short: 'Home', icon: LayoutDashboard },
+    { path: '/discover', short: 'Discover', icon: Compass },
+    { path: '/favorites', short: 'Saved', icon: Bookmark },
+    { path: '/messages', short: 'Messages', icon: MessageSquare },
+  ];
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center justify-between border-b border-rose-200/70 px-5 dark:border-border-dark">
@@ -125,7 +140,7 @@ export function WorkspaceLayout({
               key={item.path}
               type="button"
               onClick={() => handleNav(item.path)}
-              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium transition-colors cursor-pointer lg:py-2.5 lg:text-sm ${
                 active
                   ? 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
                   : 'text-stone-600 hover:bg-rose-50/80 hover:text-stone-950 dark:text-rose-200/70 dark:hover:bg-hover-dark dark:hover:text-rose-50'
@@ -137,6 +152,18 @@ export function WorkspaceLayout({
           );
         })}
       </nav>
+
+      <div className="flex items-center gap-2 border-t border-rose-200/70 px-4 py-3 dark:border-border-dark sm:hidden">
+        <ThemeSwitcher direction="up" align="left" />
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-rose-200/80 bg-white/80 px-3 text-xs font-medium text-stone-700 dark:border-border-strong-dark dark:bg-card-dark dark:text-rose-100 cursor-pointer"
+        >
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        </button>
+      </div>
 
       <div className="border-t border-rose-200/70 p-4 dark:border-border-dark">
         <div className="flex items-center gap-3">
@@ -204,13 +231,15 @@ export function WorkspaceLayout({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <ThemeSwitcher />
+            <div className="hidden sm:block">
+              <ThemeSwitcher />
+            </div>
 
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="rounded-lg p-2 text-stone-600 hover:bg-rose-50 hover:text-rose-900 dark:text-rose-200/75 dark:hover:bg-hover-dark dark:hover:text-rose-50 cursor-pointer"
+              className="hidden rounded-lg p-2.5 sm:block text-stone-600 hover:bg-rose-50 hover:text-rose-900 dark:text-rose-200/75 dark:hover:bg-hover-dark dark:hover:text-rose-50 cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -220,7 +249,7 @@ export function WorkspaceLayout({
                 type="button"
                 onClick={() => setNotifOpen((o) => !o)}
                 aria-label="Notifications"
-                className="relative flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-stone-600 hover:bg-rose-50 hover:text-rose-900 dark:text-rose-200/75 dark:hover:bg-hover-dark dark:hover:text-rose-50 cursor-pointer"
+                className="relative flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-stone-600 hover:bg-rose-50 hover:text-rose-900 dark:text-rose-200/75 dark:hover:bg-hover-dark dark:hover:text-rose-50 cursor-pointer"
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
@@ -231,7 +260,7 @@ export function WorkspaceLayout({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl border border-rose-200/80 bg-white shadow-lg dark:border-border-strong-dark dark:bg-card-dark">
+                <div className="fixed inset-x-3 top-[4.25rem] z-40 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 rounded-2xl border border-rose-200/80 bg-white shadow-lg dark:border-border-strong-dark dark:bg-card-dark">
                   <div className="flex items-center justify-between border-b border-rose-100 px-4 py-3 dark:border-border-dark">
                     <span className="text-xs font-semibold text-stone-900 dark:text-rose-50">
                       Notifications
@@ -282,16 +311,67 @@ export function WorkspaceLayout({
 
             {(!profile?.profileCompleted || !profile?.questionnaireCompleted) &&
               currentRoute !== '/onboarding' && (
-                <Button size="sm" onClick={() => handleNav('/onboarding')}>
+                <Button size="sm" className="hidden sm:inline-flex" onClick={() => handleNav('/onboarding')}>
                   Finish Onboarding
                 </Button>
               )}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {needsOnboarding && (
+          <button
+            type="button"
+            onClick={() => handleNav('/onboarding')}
+            className="flex w-full items-center justify-between gap-3 bg-rose-600 px-4 py-2.5 text-left text-sm font-medium text-white sm:hidden cursor-pointer"
+          >
+            <span>Finish setting up to get better matches</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        )}
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-28 sm:px-6 sm:py-6 lg:px-8 lg:py-8 lg:pb-8">
           {children}
         </main>
+
+        {/* Mobile bottom tab bar */}
+        <nav
+          aria-label="Primary"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-rose-200/70 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md dark:border-border-dark dark:bg-sidebar-dark/95 lg:hidden"
+        >
+          <ul className="mx-auto flex max-w-xl items-stretch justify-around px-1">
+            {tabItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.path);
+              return (
+                <li key={item.path} className="flex-1">
+                  <button
+                    type="button"
+                    onClick={() => handleNav(item.path)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-stone-500 dark:text-rose-200/60'
+                    }`}
+                  >
+                    <Icon className={`h-5 w-5 ${active ? 'stroke-[2.4]' : ''}`} />
+                    <span className="max-w-full truncate px-1">{item.short}</span>
+                  </button>
+                </li>
+              );
+            })}
+            <li className="flex-1">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-medium text-stone-500 dark:text-rose-200/60 cursor-pointer"
+              >
+                <Ellipsis className="h-5 w-5" />
+                <span>More</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
       </div>
     </div>
   );

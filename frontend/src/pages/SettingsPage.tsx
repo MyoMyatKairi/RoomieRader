@@ -105,7 +105,7 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
               Appearance & Color Theme
             </h3>
           </div>
-          <div className="inline-flex items-center gap-1 rounded-xl border border-rose-200/80 bg-rose-50/70 p-1 dark:border-border-strong-dark dark:bg-subtle-dark">
+          <div className="scroll-tabs inline-flex items-center gap-1 rounded-xl border border-rose-200/80 bg-rose-50/70 p-1 dark:border-border-strong-dark dark:bg-subtle-dark">
             <button
               type="button"
               onClick={() => setTheme('light')}

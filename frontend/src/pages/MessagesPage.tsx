@@ -149,7 +149,7 @@ export function MessagesPage({
   }
 
   return (
-    <Card className="grid h-[calc(100vh-160px)] min-h-[520px] grid-cols-1 overflow-hidden md:grid-cols-12">
+    <Card className="grid h-[calc(100dvh-13rem)] min-h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[520px] grid-cols-1 overflow-hidden md:grid-cols-12">
       {/* Conversations List */}
       <div className="flex flex-col border-b border-rose-200/70 dark:border-border-dark md:col-span-4 md:border-b-0 md:border-r">
         <div className="border-b border-rose-100 px-4 py-3.5 dark:border-border-dark">

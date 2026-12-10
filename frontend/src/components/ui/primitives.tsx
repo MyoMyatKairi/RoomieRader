@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { X } from 'lucide-react';
 import { cn, getInitials, isSafeImageUrl } from '../../lib/utils.ts';
@@ -20,10 +20,10 @@ const buttonVariants = cva(
           'bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500',
       },
       size: {
-        sm: 'h-9 px-3.5 text-xs',
-        md: 'h-10 px-4 text-sm',
-        lg: 'h-11 px-6 text-sm',
-        icon: 'h-10 w-10',
+        sm: 'h-10 px-3.5 text-sm md:h-9 md:text-xs',
+        md: 'h-11 px-4 text-sm md:h-10',
+        lg: 'h-12 px-6 text-base md:h-11 md:text-sm',
+        icon: 'h-11 w-11 md:h-10 md:w-10',
       },
     },
     defaultVariants: {
@@ -55,7 +55,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      'flex h-10 w-full rounded-xl border border-rose-200/90 bg-white px-3.5 py-2 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:placeholder:text-rose-200/40 dark:focus-visible:border-rose-400',
+      'flex h-11 w-full rounded-xl border border-rose-200/90 bg-white px-3.5 py-2 text-base md:h-10 md:text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:placeholder:text-rose-200/40 dark:focus-visible:border-rose-400',
       className
     )}
     {...props}
@@ -70,7 +70,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'flex min-h-[88px] w-full rounded-xl border border-rose-200/90 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:placeholder:text-rose-200/40 dark:focus-visible:border-rose-400',
+      'flex min-h-[96px] w-full rounded-xl border border-rose-200/90 bg-white px-3.5 py-2.5 text-base md:text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:placeholder:text-rose-200/40 dark:focus-visible:border-rose-400',
       className
     )}
     {...props}
@@ -85,7 +85,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-10 w-full rounded-xl border border-rose-200/90 bg-white px-3 py-2 text-sm text-stone-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:focus-visible:border-rose-400',
+      "flex h-11 w-full appearance-none rounded-xl border border-rose-200/90 bg-white bg-[url('data:image/svg+xml;utf8,<svg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2216%22%20height=%2216%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22%2394a3b8%22%20stroke-width=%222%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22><path%20d=%22m6%209%206%206%206-6%22/></svg>')] bg-[length:1rem_1rem] bg-[position:right_0.875rem_center] bg-no-repeat py-2 pl-3 pr-10 text-base md:h-10 md:text-sm text-stone-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/25 focus-visible:border-rose-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-strong-dark dark:bg-input-dark dark:text-rose-50 dark:focus-visible:border-rose-400",
       className
     )}
     {...props}
@@ -254,6 +254,40 @@ export function EmptyState({
       <h3 className="text-base font-semibold text-stone-900 dark:text-rose-50">{title}</h3>
       <p className="mx-auto mt-2 max-w-md text-sm text-stone-500 dark:text-rose-200/65">{description}</p>
       {action && <div className="mt-5 flex justify-center">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * Horizontally scrollable tab strip. Keeps the active tab (aria-selected or
+ * aria-checked = "true") in view by scrolling the strip only, never the page.
+ */
+export function ScrollTabs({
+  activeKey,
+  className,
+  children,
+  ...props
+}: {
+  activeKey: string;
+  className?: string;
+  children: React.ReactNode;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'className' | 'children'>) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const strip = ref.current;
+    const active = strip?.querySelector<HTMLElement>(
+      '[aria-selected="true"], [aria-checked="true"]'
+    );
+    if (!strip || !active) return;
+    const target = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    strip.scrollTo({ left: Math.max(0, target), behavior: reduce ? 'auto' : 'smooth' });
+  }, [activeKey]);
+
+  return (
+    <div ref={ref} className={cn('scroll-tabs relative', className)} {...props}>
+      {children}
     </div>
   );
 }
