@@ -19,6 +19,20 @@ export const PROMPTPAY = {
   accountName: '',
 };
 
+/** Manual bank transfer: fill these in before taking payments. Empty fields hide the option. */
+export const BANK_TRANSFER = {
+  bankName: '',
+  accountName: '',
+  accountNumber: '',
+};
+
+export type PaymentMethod = 'qr' | 'bank';
+
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+  qr: 'QR payment (PromptPay)',
+  bank: 'Bank transfer',
+};
+
 /** Turn on only after the Stripe Cloud Functions are deployed (see README). */
 export const CARD_PAYMENTS_ENABLED = false;
 export const FUNCTIONS_REGION = 'asia-southeast1';

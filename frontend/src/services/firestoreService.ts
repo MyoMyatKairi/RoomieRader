@@ -235,7 +235,8 @@ export async function checkIsAdmin(firebaseUser: FirebaseUser): Promise<boolean>
   try {
     const snap = await getDoc(doc(db, 'admins', firebaseUser.uid));
     return snap.exists();
-  } catch {
+  } catch (e) {
+    console.error('checkIsAdmin failed', e);
     return false;
   }
 }

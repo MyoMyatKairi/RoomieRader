@@ -15,12 +15,14 @@ import {
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import { compressImageFile } from '../lib/utils.ts';
-import { FUNCTIONS_REGION, PREMIUM_PLANS, type PlanId } from '@shared/plans.ts';
+import { FUNCTIONS_REGION, PREMIUM_PLANS, type PaymentMethod, type PlanId } from '@shared/plans.ts';
 
 export interface Subscription {
   plan: PlanId;
   source: 'promptpay' | 'card';
   expiresAt: Date;
+  /** When the subscription was last created or extended. */
+  updatedAt: Date;
   /** Set while a card subscription will renew by itself. */
   cardRenews: boolean;
 }
@@ -30,11 +32,14 @@ export interface PaymentRequest {
   userId: string;
   displayName: string;
   plan: PlanId;
+  method: PaymentMethod;
   amount: number;
   reference: string;
   status: 'pending' | 'approved' | 'rejected';
   adminNote: string;
   createdAt: Date;
+  /** When an admin last approved or rejected it. Same as createdAt while pending. */
+  updatedAt: Date;
 }
 
 export interface Usage {
@@ -65,6 +70,7 @@ export function subscribeSubscription(
               plan: d.plan === 'week' ? 'week' : 'month',
               source: d.source === 'card' ? 'card' : 'promptpay',
               expiresAt: toDate(d.expiresAt),
+              updatedAt: toDate(d.updatedAt),
               cardRenews: Boolean(d.cardRenews),
             }
           : null
@@ -125,11 +131,13 @@ function toPaymentRequest(id: string, d: Record<string, unknown>): PaymentReques
     userId: String(d.userId),
     displayName: String(d.displayName || 'Member'),
     plan: d.plan === 'week' ? 'week' : 'month',
+    method: d.method === 'bank' ? 'bank' : 'qr',
     amount: Number(d.amount),
     reference: String(d.reference || ''),
     status: d.status === 'approved' || d.status === 'rejected' ? d.status : 'pending',
     adminNote: String(d.adminNote || ''),
     createdAt: toDate(d.createdAt),
+    updatedAt: toDate(d.updatedAt ?? d.createdAt),
   };
 }
 
@@ -180,6 +188,7 @@ export async function submitPaymentRequest(params: {
   userId: string;
   displayName: string;
   plan: PlanId;
+  method: PaymentMethod;
   reference: string;
   slipImage: string;
 }): Promise<void> {
@@ -197,6 +206,7 @@ export async function submitPaymentRequest(params: {
       userId: params.userId,
       displayName: params.displayName.slice(0, 60) || 'Member',
       plan: params.plan,
+      method: params.method,
       amount: PREMIUM_PLANS[params.plan].priceThb,
       reference,
       status: 'pending',
@@ -260,6 +270,65 @@ export async function approvePaymentRequest(request: PaymentRequest): Promise<Da
     return expiresAt.toDate();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `payment_requests/${request.id}`);
+  }
+}
+
+/** Admin: every member with a subscription record, keyed by user id. */
+export async function fetchAllSubscriptions(): Promise<Map<string, Subscription>> {
+  try {
+    const snap = await getDocs(collection(db, 'subscriptions'));
+    const map = new Map<string, Subscription>();
+    snap.forEach((s) => {
+      const d = s.data();
+      map.set(s.id, {
+        plan: d.plan === 'week' ? 'week' : 'month',
+        source: d.source === 'card' ? 'card' : 'promptpay',
+        expiresAt: toDate(d.expiresAt),
+        updatedAt: toDate(d.updatedAt),
+        cardRenews: Boolean(d.cardRenews),
+      });
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'subscriptions');
+  }
+}
+
+/** Admin: give a member Premium without a payment, or extend it. Returns the new end date. */
+export async function grantPremium(userId: string, plan: PlanId): Promise<Date> {
+  try {
+    const current = (await getDoc(doc(db, 'subscriptions', userId))).data();
+    const currentEnd = current?.expiresAt instanceof Timestamp ? current.expiresAt.toMillis() : 0;
+    const manualUntil = Math.max(Date.now(), currentEnd) + PREMIUM_PLANS[plan].days * 86_400_000;
+    const expiresAt = Timestamp.fromMillis(manualUntil);
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'subscriptions', userId),
+      { userId, plan, source: 'promptpay', manualExpiresAt: expiresAt, expiresAt, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    batch.set(doc(db, 'premium_members', userId), { userId, expiresAt });
+    await batch.commit();
+    return expiresAt.toDate();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `subscriptions/${userId}`);
+  }
+}
+
+/** Admin: end a member's Premium now, moving them back to the Free plan. */
+export async function revokePremium(userId: string): Promise<void> {
+  try {
+    const now = Timestamp.now();
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'subscriptions', userId),
+      { manualExpiresAt: now, cardExpiresAt: now, expiresAt: now, cardRenews: false, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    batch.set(doc(db, 'premium_members', userId), { userId, expiresAt: now });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `subscriptions/${userId}`);
   }
 }
 

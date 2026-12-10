@@ -42,7 +42,7 @@ describe('subscriptions and premium_members', () => {
 
 describe('payment requests', () => {
   const payment = (over = {}) => ({
-    userId: 'userA', displayName: 'User A', plan: 'week', amount: 59, reference: 'REF1234',
+    userId: 'userA', displayName: 'User A', plan: 'week', method: 'qr', amount: 59, reference: 'REF1234',
     status: 'pending', adminNote: '', createdAt: now(), updatedAt: now(), ...over,
   });
   const slip = (over = {}) => ({ userId: 'userA', image: 'data:image/jpeg;base64,AAAA', createdAt: now(), ...over });
@@ -71,6 +71,10 @@ describe('payment requests', () => {
   it('slip must be a jpeg data URL', async () => {
     await assertFails(submit(as(env, 'userA'), payment(), slip({ image: 'https://evil.example/x.jpg' })));
     await assertFails(submit(as(env, 'userA'), payment(), slip({ image: 'data:text/html;base64,AAAA' })));
+  });
+  it('bank transfer is accepted, unknown method is denied', async () => {
+    await assertSucceeds(submit(as(env, 'userA'), payment({ method: 'bank' })));
+    await assertFails(submit(as(env, 'userA'), payment({ method: 'cash' })));
   });
   it('member cannot approve their own payment', async () => {
     await seed(env, [['payment_requests/pay1', payment({ createdAt: new Date(), updatedAt: new Date() })]]);
