@@ -25,9 +25,13 @@ import {
   Skeleton,
   Textarea,
 } from '../components/ui/primitives.tsx';
+import { SuperRequestOption, useSuperRequest } from '../components/premium/SuperRequest.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { usePremium } from '../context/PremiumContext.tsx';
 import { LockedMatches, PremiumBadge, showActionError } from '../components/premium/Premium.tsx';
+import { BoostedBadge, PremiumLock } from '../components/premium/PremiumTools.tsx';
+import { logProfileView } from '../services/premiumService.ts';
+import { VerifiedBadge } from '../components/premium/PhoneVerification.tsx';
 import { splitMatchesByPlan } from '@shared/plans.ts';
 import {
   blockTargetUser,
@@ -54,6 +58,7 @@ export function MatchDetailPage({
 
   const [connectOpen, setConnectOpen] = useState(false);
   const [introMessage, setIntroMessage] = useState('');
+  const superReq = useSuperRequest(connectOpen);
   const [submitting, setSubmitting] = useState(false);
 
   const [reportOpen, setReportOpen] = useState(false);
@@ -82,6 +87,9 @@ export function MatchDetailPage({
             plan.visible.some((m) => m.candidateUserId === found.candidateUserId));
         setLockedCount(found && !allowed ? plan.lockedCount : 0);
         setMatch(allowed ? found : null);
+        if (allowed && found) {
+          void logProfileView(user.id, profile?.displayName || '', found.candidateUserId);
+        }
       })
       .catch((err) => toast.error(err instanceof Error ? err.message : 'Unable to load match'))
       .finally(() => setLoading(false));
@@ -110,7 +118,8 @@ export function MatchDetailPage({
         user.id,
         profile?.displayName || 'A RoomieRader member',
         match.candidateUserId,
-        introMessage.trim()
+        introMessage.trim(),
+        { isSuper: superReq.isSuper }
       );
       toast.success(`Connection request sent to ${match.displayName}.`);
       setConnectOpen(false);
@@ -213,7 +222,11 @@ export function MatchDetailPage({
                 {match.displayName}
                 {match.age !== null ? `, ${match.age}` : ''}
               </h2>
-              {match.isPremium && <PremiumBadge />}
+              <span className="flex flex-wrap gap-1">
+                {match.isVerified && <VerifiedBadge />}
+                {match.isBoosted && <BoostedBadge />}
+                {match.isPremium && <PremiumBadge />}
+              </span>
               <p className="mt-1 text-sm text-stone-600 dark:text-rose-200/70">
                 {[match.occupation, match.currentCity ? `Currently in ${match.currentCity}` : null]
                   .filter(Boolean)
@@ -394,7 +407,7 @@ export function MatchDetailPage({
               Why you match
             </h3>
             <ul className="mt-4 space-y-2.5">
-              {match.strengths.map((reason) => (
+              {(isPremium ? match.strengths : match.strengths.slice(0, 2)).map((reason) => (
                 <li
                   key={reason}
                   className="flex items-start gap-2.5 text-sm text-stone-700 dark:text-rose-100/90"
@@ -405,29 +418,39 @@ export function MatchDetailPage({
               ))}
             </ul>
 
-            <div className="mt-6 border-t border-rose-100 pt-5 dark:border-border-dark">
-              <h3 className="font-display text-base font-semibold text-stone-950 dark:text-rose-50">
-                Things to discuss
-              </h3>
-              {match.differences.length === 0 ? (
-                <p className="mt-2 text-sm text-stone-500 dark:text-rose-200/60">
-                  No major lifestyle friction points flagged across your answers. Still worth doing
-                  a quick video call to confirm house expectations!
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-2.5">
-                  {match.differences.map((diff) => (
-                    <li
-                      key={diff}
-                      className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-rose-200/70"
-                    >
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
-                      <span>{diff}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            {isPremium ? (
+              <div className="mt-6 border-t border-rose-100 pt-5 dark:border-border-dark">
+                <h3 className="font-display text-base font-semibold text-stone-950 dark:text-rose-50">
+                  Things to discuss
+                </h3>
+                {match.differences.length === 0 ? (
+                  <p className="mt-2 text-sm text-stone-500 dark:text-rose-200/60">
+                    No major lifestyle friction points flagged across your answers. Still worth doing
+                    a quick video call to confirm house expectations!
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-2.5">
+                    {match.differences.map((diff) => (
+                      <li
+                        key={diff}
+                        className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-rose-200/70"
+                      >
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
+                        <span>{diff}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <div className="mt-6">
+                <PremiumLock
+                  title="See the full compatibility analysis"
+                  description={`Premium shows every reason you match and what to talk about before moving in${match.strengths.length > 2 ? `, including ${match.strengths.length - 2} more strengths` : ''}.`}
+                  onUpgrade={() => onNavigate('/premium')}
+                />
+              </div>
+            )}
           </Card>
 
           <Card className="p-6 space-y-5">
@@ -485,6 +508,15 @@ export function MatchDetailPage({
               excluded from the denominator.
             </p>
 
+            {!isPremium ? (
+              <div className="mt-6">
+                <PremiumLock
+                  title="Category scores are a Premium feature"
+                  description={`See how you score with ${match.displayName.split(' ')[0]} on ${match.categoryScores.length} lifestyle categories, such as cleanliness, sleep and noise.`}
+                  onUpgrade={() => onNavigate('/premium')}
+                />
+              </div>
+            ) : (
             <div className="mt-6 space-y-5">
               {match.categoryScores.map((cat) => (
                 <div key={cat.categoryId}>
@@ -506,6 +538,7 @@ export function MatchDetailPage({
                 </div>
               ))}
             </div>
+            )}
 
             <p className="mt-6 border-t border-rose-100 pt-4 text-xs leading-relaxed text-stone-500 dark:border-border-dark dark:text-rose-200/60">
               Disclaimer: Compatibility scores are preference-based estimates derived from
@@ -527,7 +560,14 @@ export function MatchDetailPage({
             value={introMessage}
             onChange={(e) => setIntroMessage(e.target.value)}
             placeholder="Hi! I saw we matched strongly on cleanliness and quiet weeknights. Are you still searching for a roommate?"
-            maxLength={400}
+            maxLength={superReq.maxChars}
+          />
+          <SuperRequestOption
+            isPremium={superReq.isPremium}
+            remaining={superReq.remaining}
+            checked={superReq.isSuper}
+            onChange={superReq.setIsSuper}
+            onUpgrade={() => onNavigate('/premium')}
           />
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConnectOpen(false)}>

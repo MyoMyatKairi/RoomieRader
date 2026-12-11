@@ -13,6 +13,20 @@ export const PLAN_LIMITS = {
   premium: { requestsPerMonth: 30, favorites: Infinity, discover: Infinity },
 };
 
+/** A Premium member can boost their profile to the top of Discover once per cooldown. */
+export const BOOST = { hours: 24, cooldownDays: 7 };
+
+/** Super requests: Premium only, a few per week, with a longer personal note. */
+export const SUPER_REQUEST = { perWeek: 2, maxChars: 800 };
+
+/** Week number since 1970, in UTC. Matches the calculation in firestore.rules. */
+export function currentWeekKey(now = Date.now()): number {
+  return Math.floor(now / 604_800_000);
+}
+
+/** Same viewer is counted again on a profile only after this many minutes. */
+export const PROFILE_VIEW_COOLDOWN_MINUTES = 60;
+
 /** Manual PromptPay: put your QR image in public/ and fill in the account name. */
 export const PROMPTPAY = {
   qrImagePath: '/promptpay-qr.png',
@@ -46,15 +60,20 @@ export function limitsFor(isPremium: boolean, isAdmin = false) {
 }
 
 /**
- * Orders matches with Premium members first, then by score, and splits off
+ * Orders matches with boosted profiles first, then Premium members, then by score, and splits off
  * the ones the viewer's plan does not include.
  */
-export function splitMatchesByPlan<T extends { isPremium: boolean; overallScore: number }>(
+export function splitMatchesByPlan<
+  T extends { isPremium: boolean; isBoosted?: boolean; overallScore: number },
+>(
   matches: T[],
   viewerIsPremium: boolean
 ): { visible: T[]; lockedCount: number } {
   const ranked = [...matches].sort(
-    (a, b) => Number(b.isPremium) - Number(a.isPremium) || b.overallScore - a.overallScore
+    (a, b) =>
+      Number(Boolean(b.isBoosted)) - Number(Boolean(a.isBoosted)) ||
+      Number(b.isPremium) - Number(a.isPremium) ||
+      b.overallScore - a.overallScore
   );
   const visible = ranked.slice(0, limitsFor(viewerIsPremium).discover);
   return { visible, lockedCount: ranked.length - visible.length };

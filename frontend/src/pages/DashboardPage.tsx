@@ -12,16 +12,24 @@ import {
   Textarea,
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/match/MatchCard.tsx';
+import { SuperBadge, SuperRequestOption, useSuperRequest } from '../components/premium/SuperRequest.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { usePremium } from '../context/PremiumContext.tsx';
 import { showActionError } from '../components/premium/Premium.tsx';
+import { BoostCard, ProfileViewersCard } from '../components/premium/PremiumTools.tsx';
+import {
+  fetchBoostState,
+  subscribeProfileViewers,
+  startBoost,
+  type BoostState,
+} from '../services/premiumService.ts';
 import {
   fetchDashboardSummary,
   respondToConnectionRequest,
   sendConnectionRequest,
   toggleFavoriteTarget,
 } from '../services/firestoreService.ts';
-import type { DashboardSummary, MatchSummary } from '@shared/types.ts';
+import type { DashboardSummary, MatchSummary, ProfileViewer } from '@shared/types.ts';
 
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user, profile } = useAuth();
@@ -30,6 +38,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [loading, setLoading] = useState(true);
   const [connectTarget, setConnectTarget] = useState<MatchSummary | null>(null);
   const [introMessage, setIntroMessage] = useState('');
+  const superReq = useSuperRequest(Boolean(connectTarget));
   const [sendingReq, setSendingReq] = useState(false);
 
   const loadDashboard = useCallback(() => {
@@ -43,6 +52,62 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  const [viewers, setViewers] = useState<ProfileViewer[]>([]);
+  const [boost, setBoost] = useState<BoostState | null>(null);
+  const [viewersLoading, setViewersLoading] = useState(true);
+  const [boostLoading, setBoostLoading] = useState(true);
+  const [boosting, setBoosting] = useState(false);
+
+  // Viewers update live while the dashboard is open.
+  useEffect(() => {
+    if (!user || !premiumReady) return;
+    if (!isPremium) {
+      setViewers([]);
+      setViewersLoading(false);
+      return;
+    }
+    setViewersLoading(true);
+    return subscribeProfileViewers(
+      user.id,
+      (v) => {
+        setViewers(v);
+        setViewersLoading(false);
+      },
+      (err) => {
+        console.error('Unable to read profile views:', err.message);
+        setViewersLoading(false);
+      }
+    );
+  }, [user, isPremium, premiumReady]);
+
+  // Boost status loads on its own so one failure never blanks both cards.
+  useEffect(() => {
+    if (!user || !premiumReady) return;
+    if (!isPremium) {
+      setBoostLoading(false);
+      return;
+    }
+    setBoostLoading(true);
+    fetchBoostState(user.id)
+      .then(setBoost)
+      .catch((err) => console.error('Unable to read boost status:', err))
+      .finally(() => setBoostLoading(false));
+  }, [user, isPremium, premiumReady]);
+
+  const handleBoost = async () => {
+    if (!user) return;
+    setBoosting(true);
+    try {
+      await startBoost(user.id);
+      setBoost(await fetchBoostState(user.id));
+      toast.success('Boost started. You will appear first in Discover for 24 hours.');
+    } catch (err) {
+      showActionError(err, 'Unable to start boost', onNavigate);
+    } finally {
+      setBoosting(false);
+    }
+  };
 
   const handleToggleFavorite = async (candidateUserId: string) => {
     if (!user) return;
@@ -63,7 +128,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         user.id,
         profile?.displayName || 'A RoomieRader member',
         connectTarget.candidateUserId,
-        introMessage.trim()
+        introMessage.trim(),
+        { isSuper: superReq.isSuper }
       );
       toast.success(`Connection request sent to ${connectTarget.displayName}.`);
       setConnectTarget(null);
@@ -222,6 +288,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         </Card>
       </div>
 
+      {/* Premium tools */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <ProfileViewersCard
+          viewers={viewers}
+          loading={viewersLoading}
+          isPremium={isPremium}
+          onOpenProfile={(id) => onNavigate(`/matches/${id}`)}
+          onUpgrade={() => onNavigate('/premium')}
+        />
+        <BoostCard
+          state={boost}
+          loading={boostLoading}
+          isPremium={isPremium}
+          busy={boosting}
+          onBoost={handleBoost}
+          onUpgrade={() => onNavigate('/premium')}
+        />
+      </div>
+
       {/* Pending Received Connection Requests */}
       {data.recentRequests.length > 0 && (
         <section className="space-y-4">
@@ -241,7 +326,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             {data.recentRequests.map((req) => (
               <div
                 key={req.id}
-                className="flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center"
+                className={`flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center ${
+                  req.isSuper ? 'border-l-4 border-amber-400 bg-amber-50/60 dark:border-amber-500 dark:bg-amber-500/5' : ''
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar
@@ -255,6 +342,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
                       {req.otherUser.overallScore !== null && (
                         <span className="ml-2 font-mono text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
                           {req.otherUser.overallScore}%
+                        </span>
+                      )}
+                      {req.isSuper && (
+                        <span className="ml-2 align-middle">
+                          <SuperBadge />
                         </span>
                       )}
                     </p>
@@ -385,7 +477,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             placeholder="Hi! We matched strongly on quiet weeknights and move-in timing. Would love to chat about apartments."
             value={introMessage}
             onChange={(e) => setIntroMessage(e.target.value)}
-            maxLength={400}
+            maxLength={superReq.maxChars}
+          />
+          <SuperRequestOption
+            isPremium={superReq.isPremium}
+            remaining={superReq.remaining}
+            checked={superReq.isSuper}
+            onChange={superReq.setIsSuper}
+            onUpgrade={() => onNavigate('/premium')}
           />
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConnectTarget(null)}>

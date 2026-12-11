@@ -46,14 +46,24 @@ import type {
   RoommateUserType,
   RoomPreferencesData,
 } from '@shared/types.ts';
-import { limitsFor, PlanLimitError, splitMatchesByPlan } from '@shared/plans.ts';
+import {
+  SUPER_REQUEST,
+  currentWeekKey,
+  limitsFor,
+  PlanLimitError,
+  splitMatchesByPlan,
+} from '@shared/plans.ts';
 import {
   currentMonthKey,
+  fetchBoostedMemberIds,
   fetchPremiumMemberIds,
+  fetchSuperUsage,
   fetchUsage,
   hasActivePremium,
   requestsUsedThisMonth,
+  superUsedThisWeek,
 } from './premiumService.ts';
+import { fetchVerifiedMemberIds } from './verificationService.ts';
 
 function toIso(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
@@ -1199,7 +1209,11 @@ export async function fetchComputedMatches(
       }
     }
 
-    const premiumIds = await fetchPremiumMemberIds();
+    const [premiumIds, boostedIds, verifiedIds] = await Promise.all([
+      fetchPremiumMemberIds(),
+      fetchBoostedMemberIds(),
+      fetchVerifiedMemberIds(),
+    ]);
     return computeFirestoreMatches({
       selfProfile,
       selfAnswers,
@@ -1210,7 +1224,12 @@ export async function fetchComputedMatches(
       connectionsByOtherId,
       blockedIds,
       strictOppositeUserType: !options?.includeSameUserType,
-    }).map((m) => ({ ...m, isPremium: premiumIds.has(m.candidateUserId) }));
+    }).map((m) => ({
+      ...m,
+      isPremium: premiumIds.has(m.candidateUserId),
+      isBoosted: boostedIds.has(m.candidateUserId),
+      isVerified: verifiedIds.has(m.candidateUserId),
+    }));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'profiles');
   }
@@ -1291,6 +1310,7 @@ export async function fetchConnectionsList(uid: string): Promise<ConnectionReque
       receiverId: string;
       status: ConnectionStatus;
       introMessage: string;
+      isSuper: boolean;
       conversationId: string | null;
       createdAt: string;
       updatedAt: string;
@@ -1309,6 +1329,7 @@ export async function fetchConnectionsList(uid: string): Promise<ConnectionReque
         receiverId: String(data.receiverId),
         status,
         introMessage: String(data.introMessage || ''),
+        isSuper: data.isSuper === true,
         conversationId: data.conversationId ? String(data.conversationId) : null,
         createdAt: toIso(data.createdAt),
         updatedAt: toIso(data.updatedAt),
@@ -1344,6 +1365,7 @@ export async function fetchConnectionsList(uid: string): Promise<ConnectionReque
           receiverId: r.receiverId,
           status: r.status,
           introMessage: r.introMessage,
+          isSuper: r.isSuper,
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
           direction: r.direction,
@@ -1359,7 +1381,11 @@ export async function fetchConnectionsList(uid: string): Promise<ConnectionReque
           conversationId: r.conversationId,
         };
       })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      .sort(
+        (a, b) =>
+          Number(b.isSuper && b.status === 'pending') - Number(a.isSuper && a.status === 'pending') ||
+          b.updatedAt.localeCompare(a.updatedAt)
+      );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'connection_requests');
   }
@@ -1369,8 +1395,10 @@ export async function sendConnectionRequest(
   senderId: string,
   senderName: string,
   receiverId: string,
-  introMessage: string
+  introMessage: string,
+  options?: { isSuper?: boolean }
 ): Promise<string> {
+  const isSuper = options?.isSuper === true;
   if (senderId === receiverId) {
     throw new Error('You cannot send a connection request to yourself.');
   }
@@ -1406,6 +1434,19 @@ export async function sendConnectionRequest(
       );
     }
 
+    let superUsed = 0;
+    if (isSuper) {
+      if (!isPremium && !isAdmin) {
+        throw new PlanLimitError('Super requests are a Premium feature.');
+      }
+      superUsed = superUsedThisWeek(await fetchSuperUsage(senderId));
+      if (superUsed >= SUPER_REQUEST.perWeek) {
+        throw new PlanLimitError(
+          `You have used all ${SUPER_REQUEST.perWeek} Super requests this week. They reset every 7 days.`
+        );
+      }
+    }
+
     const reqId = makeDocId('conn');
     // The security rules require this notification to share the request's ID.
     const notifId = reqId;
@@ -1415,11 +1456,19 @@ export async function sendConnectionRequest(
       receiverId,
       participantIds: [senderId, receiverId],
       status: 'pending',
-      introMessage: clampStr(introMessage, 400),
+      introMessage: clampStr(introMessage, isSuper ? SUPER_REQUEST.maxChars : 400),
+      ...(isSuper ? { isSuper: true } : {}),
       conversationId: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (isSuper) {
+      batch.set(doc(db, 'super_usage', senderId), {
+        weekKey: currentWeekKey(),
+        count: superUsed + 1,
+        lastRequestId: reqId,
+      });
+    }
     batch.set(doc(db, 'usage', senderId), {
       ...usage,
       requestMonth: currentMonthKey(),
@@ -1430,8 +1479,13 @@ export async function sendConnectionRequest(
       userId: receiverId,
       actorId: senderId,
       type: 'connection_request',
-      title: 'New connection request',
-      body: clampStr(`${senderName} wants to connect as a potential roommate.`, 300),
+      title: isSuper ? 'New super request' : 'New connection request',
+      body: clampStr(
+        isSuper
+          ? `${senderName} sent you a Super request to connect as a potential roommate.`
+          : `${senderName} wants to connect as a potential roommate.`,
+        300
+      ),
       linkPath: '/connections',
       isRead: false,
       createdAt: serverTimestamp(),

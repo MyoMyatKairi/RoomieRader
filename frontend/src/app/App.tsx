@@ -17,6 +17,7 @@ import { LoginPage, RegisterPage } from '../pages/AuthPages.tsx';
 import { OnboardingPage } from '../pages/OnboardingPage.tsx';
 import { DashboardPage } from '../pages/DashboardPage.tsx';
 import { ProfilePage } from '../pages/ProfilePage.tsx';
+import { SharedSpacePage } from '../pages/SharedSpacePage.tsx';
 import { QuestionnairePage } from '../pages/QuestionnairePage.tsx';
 import { DiscoverPage } from '../pages/DiscoverPage.tsx';
 import { MatchDetailPage } from '../pages/MatchDetailPage.tsx';
@@ -118,6 +119,16 @@ function AppRouter() {
     return (
       <WorkspaceLayout currentRoute={path} onNavigate={navigate} title="Match Compatibility">
         <MatchDetailPage candidateUserId={candidateUserId} onNavigate={navigate} />
+      </WorkspaceLayout>
+    );
+  }
+
+  // Shared move-in space dynamic route
+  if (path.startsWith('/spaces/')) {
+    const connectionId = path.slice('/spaces/'.length);
+    return (
+      <WorkspaceLayout currentRoute="/connections" onNavigate={navigate} title="Shared Space">
+        <SharedSpacePage connectionId={connectionId} onNavigate={navigate} />
       </WorkspaceLayout>
     );
   }

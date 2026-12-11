@@ -17,6 +17,7 @@ interface BlockedUser {
   createdAt: string;
 }
 
+import { PhoneVerificationSection } from '../components/premium/PhoneVerification.tsx';
 export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user, profile, refreshMe, logout } = useAuth();
   const { theme, setTheme, colorTheme, setColorTheme } = useTheme();
@@ -95,6 +96,8 @@ export function SettingsPage({ onNavigate }: { onNavigate: (path: string) => voi
           Your email is stored privately in Firestore and never shown on public roommate cards.
         </p>
       </div>
+
+      <PhoneVerificationSection />
 
       {/* Appearance & Color Theme */}
       <Card className="p-6">

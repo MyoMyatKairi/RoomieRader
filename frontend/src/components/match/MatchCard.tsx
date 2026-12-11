@@ -1,7 +1,9 @@
 import React from 'react';
-import { Bookmark, Check, Home, MessageSquare, Search, UserPlus } from 'lucide-react';
+import { Bookmark, Check, GitCompare, Home, MessageSquare, Search, UserPlus, X } from 'lucide-react';
 import { Avatar, Button, Card, ScoreBar } from '../ui/primitives.tsx';
 import { PremiumBadge } from '../premium/Premium.tsx';
+import { BoostedBadge } from '../premium/PremiumTools.tsx';
+import { VerifiedBadge } from '../premium/PhoneVerification.tsx';
 import { formatCurrency, formatShortDate, isSafeImageUrl } from '../../lib/utils.ts';
 import type { MatchSummary } from '@shared/types.ts';
 
@@ -11,6 +13,11 @@ interface MatchCardProps {
   onToggleFavorite: (candidateUserId: string) => void;
   onRequestConnect: (match: MatchSummary) => void;
   onOpenChat: (conversationId: string) => void;
+  /** Hide this match ("not interested"). Left out where skipping makes no sense. */
+  onSkip?: (match: MatchSummary) => void;
+  /** Compare tray: whether this card is picked, and how to toggle it. */
+  compareSelected?: boolean;
+  onToggleCompare?: (match: MatchSummary) => void;
 }
 
 export function MatchCard({
@@ -19,6 +26,9 @@ export function MatchCard({
   onToggleFavorite,
   onRequestConnect,
   onOpenChat,
+  onSkip,
+  compareSelected = false,
+  onToggleCompare,
 }: MatchCardProps) {
   const scoreColor =
     match.overallScore >= 85
@@ -48,7 +58,11 @@ export function MatchCard({
                 {match.displayName}
                 {match.age !== null ? `, ${match.age}` : ''}
               </button>
-              {match.isPremium && <PremiumBadge />}
+              <span className="flex flex-wrap gap-1">
+                {match.isVerified && <VerifiedBadge />}
+                {match.isBoosted && <BoostedBadge />}
+                {match.isPremium && <PremiumBadge />}
+              </span>
               <p className="truncate text-xs text-stone-500 dark:text-rose-200/60">
                 {match.occupation || 'RoomieRader Member'}
               </p>
@@ -79,6 +93,36 @@ export function MatchCard({
               {match.overallScore}%
             </p>
             <p className={`mt-1 text-[11px] font-medium ${scoreColor}`}>{match.matchLabel}</p>
+            {(onToggleCompare || onSkip) && (
+              <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                {onToggleCompare && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleCompare(match)}
+                    aria-pressed={compareSelected}
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                      compareSelected
+                        ? 'border-rose-500/40 bg-rose-500/12 text-rose-600 dark:border-rose-400/40 dark:bg-rose-500/15 dark:text-rose-300'
+                        : 'border-rose-200/80 text-stone-600 hover:bg-rose-50 hover:text-rose-900 dark:border-border-strong-dark dark:text-rose-200/80 dark:hover:bg-hover-dark dark:hover:text-rose-50'
+                    }`}
+                  >
+                    <GitCompare className="h-3.5 w-3.5" />
+                    {compareSelected ? 'Added' : 'Compare'}
+                  </button>
+                )}
+                {onSkip && match.connectionStatus === 'none' && !match.isFavorited && (
+                  <button
+                    type="button"
+                    onClick={() => onSkip(match)}
+                    aria-label={`Not interested in ${match.displayName}`}
+                    title="Not interested"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-rose-200/80 text-stone-500 transition-colors hover:bg-rose-50 hover:text-rose-900 dark:border-border-strong-dark dark:text-rose-200/70 dark:hover:bg-hover-dark dark:hover:text-rose-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

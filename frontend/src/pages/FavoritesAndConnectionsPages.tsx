@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Check, MessageSquare, X } from 'lucide-react';
+import { Check, Home, MessageSquare, X } from 'lucide-react';
 import {
   Avatar,
   Button,
@@ -12,6 +12,7 @@ import {
   ScrollTabs,
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/match/MatchCard.tsx';
+import { SuperBadge, SuperRequestOption, useSuperRequest } from '../components/premium/SuperRequest.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { showActionError } from '../components/premium/Premium.tsx';
 import {
@@ -30,6 +31,7 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [loading, setLoading] = useState(true);
   const [connectTarget, setConnectTarget] = useState<MatchSummary | null>(null);
   const [introMessage, setIntroMessage] = useState('');
+  const superReq = useSuperRequest(Boolean(connectTarget));
   const [sending, setSending] = useState(false);
 
   const loadFavorites = useCallback(() => {
@@ -64,7 +66,8 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (path: string) => vo
         user.id,
         profile?.displayName || 'A RoomieRader member',
         connectTarget.candidateUserId,
-        introMessage.trim()
+        introMessage.trim(),
+        { isSuper: superReq.isSuper }
       );
       toast.success(`Connection request sent to ${connectTarget.displayName}.`);
       setConnectTarget(null);
@@ -124,7 +127,14 @@ export function FavoritesPage({ onNavigate }: { onNavigate: (path: string) => vo
             value={introMessage}
             onChange={(e) => setIntroMessage(e.target.value)}
             placeholder="Say hello and mention your ideal move-in date..."
-            maxLength={400}
+            maxLength={superReq.maxChars}
+          />
+          <SuperRequestOption
+            isPremium={superReq.isPremium}
+            remaining={superReq.remaining}
+            checked={superReq.isSuper}
+            onChange={superReq.setIsSuper}
+            onUpgrade={() => onNavigate('/premium')}
           />
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConnectTarget(null)}>
@@ -261,7 +271,11 @@ export function ConnectionsPage({ onNavigate }: { onNavigate: (path: string) => 
           {currentList.map((conn) => (
             <div
               key={conn.id}
-              className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
+              className={`flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center ${
+                conn.isSuper && conn.status === 'pending'
+                  ? 'border-l-4 border-amber-400 bg-amber-50/60 dark:border-amber-500 dark:bg-amber-500/5'
+                  : ''
+              }`}
             >
               <div className="flex items-start gap-3.5 min-w-0">
                 <Avatar
@@ -278,6 +292,7 @@ export function ConnectionsPage({ onNavigate }: { onNavigate: (path: string) => 
                     >
                       {conn.otherUser.displayName}
                     </button>
+                    {conn.isSuper && <SuperBadge />}
                     {conn.otherUser.overallScore !== null && (
                       <span className="font-mono text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
                         {conn.otherUser.overallScore}% · {conn.otherUser.matchLabel}
@@ -328,6 +343,12 @@ export function ConnectionsPage({ onNavigate }: { onNavigate: (path: string) => 
                   </Button>
                 )}
 
+                {conn.status === 'accepted' && (
+                  <Button size="sm" variant="outline" onClick={() => onNavigate(`/spaces/${conn.id}`)}>
+                    <Home className="h-3.5 w-3.5" />
+                    Shared space
+                  </Button>
+                )}
                 {conn.status === 'accepted' && conn.conversationId && (
                   <Button
                     size="sm"

@@ -169,10 +169,21 @@ export interface MatchSummary {
   lifestyleHighlights: string[];
   isFavorited: boolean;
   isPremium: boolean;
+  /** True while the member's weekly Premium boost is running. */
+  isBoosted: boolean;
+  /** Member confirmed their phone number by SMS code. */
+  isVerified: boolean;
   connectionStatus: ConnectionStatus | 'none';
   connectionId: string | null;
   connectionDirection: 'sent' | 'received' | null;
   conversationId: string | null;
+}
+
+export interface ProfileViewer {
+  viewerId: string;
+  viewerName: string;
+  viewCount: number;
+  lastViewedAt: string;
 }
 
 export interface ConnectionRequestView {
@@ -181,6 +192,8 @@ export interface ConnectionRequestView {
   receiverId: string;
   status: ConnectionStatus;
   introMessage: string;
+  /** Sent as a Premium Super request. */
+  isSuper: boolean;
   createdAt: string;
   updatedAt: string;
   direction: 'sent' | 'received';

@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Bundled app services used by backend/tests/client-flows.test.mjs
+backend/tests/.build/
+
+# TypeScript incremental build cache
+frontend/tsconfig.tsbuildinfo
