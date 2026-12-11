@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bookmark,
@@ -24,7 +24,12 @@ import { Logo } from '../common/Logo.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useTheme } from '../../context/ThemeContext.tsx';
 import { usePremium } from '../../context/PremiumContext.tsx';
-import { markAllNotificationsRead, subscribeNotifications } from '../../services/firestoreService.ts';
+import {
+  fetchComputedMatches,
+  markAllNotificationsRead,
+  subscribeNotifications,
+} from '../../services/firestoreService.ts';
+import { fetchSavedSearches, fetchSkips, raiseSavedSearchAlerts } from '../../services/discoverService.ts';
 import { formatTimestamp } from '../../lib/utils.ts';
 import type { NotificationItem } from '@shared/types.ts';
 
@@ -53,6 +58,41 @@ export function WorkspaceLayout({
     const unsub = subscribeNotifications(user.id, setNotifications);
     return unsub;
   }, [authReady, user]);
+
+  // Premium: check saved searches once each time the app opens and raise bell alerts.
+  useEffect(() => {
+    if (!authReady || !user || !isPremium) return;
+    const key = `saved-search-check-${user.id}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    (async () => {
+      const searches = await fetchSavedSearches(user.id);
+      if (searches.length === 0) return;
+      const [matches, skips] = await Promise.all([fetchComputedMatches(user.id), fetchSkips(user.id)]);
+      await raiseSavedSearchAlerts(user.id, searches, matches, new Set(skips.map((x) => x.targetUserId)));
+    })().catch((err) => console.warn('Saved search check failed:', err));
+  }, [authReady, user?.id, isPremium]);
+
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  // Close the notification panel on outside click/tap or Escape.
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (!notifRef.current?.contains(e.target as Node)) setNotifOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -244,7 +284,7 @@ export function WorkspaceLayout({
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <div className="relative">
+            <div className="relative" ref={notifRef}>
               <button
                 type="button"
                 onClick={() => setNotifOpen((o) => !o)}

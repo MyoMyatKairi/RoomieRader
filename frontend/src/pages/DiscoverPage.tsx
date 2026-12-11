@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, RotateCcw, Search, SlidersHorizontal, Undo2 } from 'lucide-react';
 import {
   Button,
   Card,
@@ -12,9 +12,29 @@ import {
   Textarea,
 } from '../components/ui/primitives.tsx';
 import { MatchCard } from '../components/match/MatchCard.tsx';
+import { SuperRequestOption, useSuperRequest } from '../components/premium/SuperRequest.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { usePremium } from '../context/PremiumContext.tsx';
 import { LockedMatches, PremiumBadge, showActionError } from '../components/premium/Premium.tsx';
+import { PremiumLock } from '../components/premium/PremiumTools.tsx';
+import { CompareBar, CompareTable, SavedSearchesBar } from '../components/premium/DiscoverTools.tsx';
+import {
+  DEFAULT_FILTERS,
+  applyMatchFilters,
+  hasActiveFilters,
+  type MatchFilters,
+} from '@shared/matchFilters.ts';
+import {
+  MAX_SAVED_SEARCHES,
+  fetchSavedSearches,
+  fetchSkips,
+  newSavedSearch,
+  rewindSkip,
+  skipMatch,
+  writeSavedSearches,
+  type SavedSearch,
+  type SkipRecord,
+} from '../services/discoverService.ts';
 import { splitMatchesByPlan } from '@shared/plans.ts';
 import {
   fetchComputedMatches,
@@ -24,6 +44,7 @@ import {
 import { BANGKOK_AREAS, type MatchSummary } from '@shared/types.ts';
 
 const PAGE_SIZE = 8;
+const COMPARE_MAX = 3;
 
 export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { user, profile, roomPreferences } = useAuth();
@@ -42,10 +63,34 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
   const [minScore, setMinScore] = useState('0');
   const [sort, setSort] = useState('compatibility');
 
+  // Advanced filters (Premium)
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [moveInBy, setMoveInBy] = useState('');
+  const [minAge, setMinAge] = useState('');
+  const [maxAge, setMaxAge] = useState('');
+  const [language, setLanguage] = useState('all');
+  const [categoryId, setCategoryId] = useState('all');
+  const [categoryMin, setCategoryMin] = useState('70');
+  const [premiumOnly, setPremiumOnly] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [hideContacted, setHideContacted] = useState(false);
+
   const isHasRoom = roomPreferences?.userType === 'has_room';
+
+  // Skip / rewind, compare, saved searches
+  const [skips, setSkips] = useState<SkipRecord[]>([]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const [activeSearchId, setActiveSearchId] = useState<string | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [saveAlertScore, setSaveAlertScore] = useState('80');
+  const [saving, setSaving] = useState(false);
 
   const [connectTarget, setConnectTarget] = useState<MatchSummary | null>(null);
   const [introMessage, setIntroMessage] = useState('');
+  const superReq = useSuperRequest(Boolean(connectTarget));
   const [sending, setSending] = useState(false);
 
   const isEligible = Boolean(profile?.profileCompleted && profile?.questionnaireCompleted);
@@ -66,6 +111,21 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
     fetchMatches();
   }, [fetchMatches]);
 
+  useEffect(() => {
+    if (!user) return;
+    fetchSkips(user.id).then(setSkips).catch((err) => console.error('Unable to load skips:', err));
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user || !premiumReady || !isPremium) {
+      setSavedSearches([]);
+      return;
+    }
+    fetchSavedSearches(user.id)
+      .then(setSavedSearches)
+      .catch((err) => console.error('Unable to load saved searches:', err));
+  }, [user?.id, isPremium, premiumReady]);
+
   const availableBangkokAreas = useMemo(() => {
     const set = new Set<string>(BANGKOK_AREAS);
     for (const m of allMatches) {
@@ -76,52 +136,51 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
     return Array.from(set);
   }, [allMatches]);
 
+  const availableLanguages = useMemo(
+    () => Array.from(new Set(allMatches.flatMap((m) => m.languages))).sort(),
+    [allMatches]
+  );
+  const availableCategories = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const m of allMatches) {
+      for (const c of m.categoryScores) seen.set(c.categoryId, c.categoryName);
+    }
+    return Array.from(seen, ([id, name]) => ({ id, name }));
+  }, [allMatches]);
+  const advancedActive =
+    Boolean(moveInBy || minAge || maxAge) ||
+    language !== 'all' ||
+    categoryId !== 'all' ||
+    premiumOnly ||
+    verifiedOnly ||
+    hideContacted;
+
   // Filters only search the matches this plan includes.
   const { visible: planMatches, lockedCount } = useMemo(
     () => splitMatchesByPlan(allMatches, isPremium),
     [allMatches, isPremium]
   );
 
+  const filters: MatchFilters = useMemo(
+    () => ({
+      search, city, maxBudget, roomArrangement, lifestyle, minScore,
+      moveInBy, minAge, maxAge, language, categoryId, categoryMin, premiumOnly, verifiedOnly, hideContacted,
+    }),
+    [
+      search, city, maxBudget, roomArrangement, lifestyle, minScore,
+      moveInBy, minAge, maxAge, language, categoryId, categoryMin, premiumOnly, verifiedOnly, hideContacted,
+    ]
+  );
+
+  const skippedIds = useMemo(() => new Set(skips.map((x) => x.targetUserId)), [skips]);
+
   const filteredMatches = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const budgetCeiling = maxBudget.trim() ? Number(maxBudget) : null;
-    const minScoreNum = Number(minScore) || 0;
-
-    let list = planMatches.filter((m) => {
-      if (q) {
-        const hay = [
-          m.displayName,
-          m.preferredLocation,
-          m.occupation || '',
-          m.bio || '',
-          m.lifestyleIntro,
-          m.roomDescription || '',
-          ...m.sharedInterests,
-          ...m.lifestyleHighlights,
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (city !== 'all' && !m.preferredLocation.toLowerCase().includes(city.toLowerCase())) {
-        return false;
-      }
-      if (budgetCeiling !== null && !Number.isNaN(budgetCeiling)) {
-        const effectiveMin = m.userType === 'has_room' && m.roomRentShare > 0 ? m.roomRentShare : m.minBudget;
-        if (effectiveMin > budgetCeiling) return false;
-      }
-      if (roomArrangement !== 'all' && m.roomArrangement !== roomArrangement) {
-        return false;
-      }
-      if (lifestyle !== 'all') {
-        const hl = [...m.lifestyleHighlights, m.lifestyleIntro].join(' ').toLowerCase();
-        if (!hl.includes(lifestyle.toLowerCase())) return false;
-      }
-      if (m.overallScore < minScoreNum) return false;
-      return true;
-    });
-
-    list = [...list];
+    // Skipped people are hidden after the plan limit is applied, so skipping can't unlock more matches.
+    const list = applyMatchFilters(
+      planMatches.filter((m) => !skippedIds.has(m.candidateUserId)),
+      filters,
+      isPremium
+    );
     if (sort === 'budget_asc') {
       list.sort((a, b) => a.minBudget - b.minBudget);
     } else if (sort === 'budget_desc') {
@@ -130,7 +189,7 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
       list.sort((a, b) => (a.moveInDate || '9999').localeCompare(b.moveInDate || '9999'));
     }
     return list;
-  }, [planMatches, search, city, maxBudget, roomArrangement, lifestyle, minScore, sort]);
+  }, [planMatches, skippedIds, filters, isPremium, sort]);
 
   const total = filteredMatches.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -159,7 +218,8 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
         user.id,
         profile?.displayName || 'A RoomieRader member',
         connectTarget.candidateUserId,
-        introMessage.trim()
+        introMessage.trim(),
+        { isSuper: superReq.isSuper }
       );
       toast.success(`Connection request sent to ${connectTarget.displayName}.`);
       setConnectTarget(null);
@@ -172,15 +232,123 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
     }
   };
 
-  const resetFilters = () => {
-    setSearch('');
-    setCity('all');
-    setMaxBudget('');
-    setRoomArrangement('all');
-    setLifestyle('all');
-    setMinScore('0');
-    setSort('compatibility');
+  const upgradeToast = (message: string) =>
+    toast.error(message, { action: { label: 'Upgrade', onClick: () => onNavigate('/premium') } });
+
+  const handleRewind = async (targetUserId: string) => {
+    if (!user) return;
+    try {
+      await rewindSkip(user.id, targetUserId);
+      setSkips((prev) => prev.filter((x) => x.targetUserId !== targetUserId));
+      toast.success('Brought back.');
+    } catch (err) {
+      showActionError(err, 'Unable to undo that skip', onNavigate);
+    }
+  };
+
+  const handleSkip = async (match: MatchSummary) => {
+    if (!user) return;
+    try {
+      await skipMatch(user.id, match.candidateUserId);
+      setSkips((prev) => [{ targetUserId: match.candidateUserId, createdAt: Date.now() }, ...prev]);
+      setCompareIds((prev) => prev.filter((id) => id !== match.candidateUserId));
+      toast(`Hidden ${match.displayName}.`, {
+        action: isPremium
+          ? { label: 'Undo', onClick: () => void handleRewind(match.candidateUserId) }
+          : { label: 'Premium can undo', onClick: () => onNavigate('/premium') },
+      });
+    } catch (err) {
+      showActionError(err, 'Unable to hide this match', onNavigate);
+    }
+  };
+
+  const lastSkipped = skips.find((x) => allMatches.some((m) => m.candidateUserId === x.targetUserId));
+  const lastSkippedName = allMatches.find((m) => m.candidateUserId === lastSkipped?.targetUserId)?.displayName;
+
+  const handleToggleCompare = (match: MatchSummary) => {
+    if (!isPremium) {
+      upgradeToast('Comparing matches is a Premium feature.');
+      return;
+    }
+    setCompareIds((prev) => {
+      if (prev.includes(match.candidateUserId)) return prev.filter((id) => id !== match.candidateUserId);
+      if (prev.length >= COMPARE_MAX) {
+        toast.error(`You can compare up to ${COMPARE_MAX} people.`);
+        return prev;
+      }
+      return [...prev, match.candidateUserId];
+    });
+  };
+
+  const compareMatches = compareIds
+    .map((id) => allMatches.find((m) => m.candidateUserId === id))
+    .filter((m): m is MatchSummary => Boolean(m));
+
+  const applyFilters = (f: MatchFilters) => {
+    setSearch(f.search);
+    setCity(f.city);
+    setMaxBudget(f.maxBudget);
+    setRoomArrangement(f.roomArrangement);
+    setLifestyle(f.lifestyle);
+    setMinScore(f.minScore);
+    setMoveInBy(f.moveInBy);
+    setMinAge(f.minAge);
+    setMaxAge(f.maxAge);
+    setLanguage(f.language);
+    setCategoryId(f.categoryId);
+    setCategoryMin(f.categoryMin);
+    setPremiumOnly(f.premiumOnly);
+    setVerifiedOnly(f.verifiedOnly);
+    setHideContacted(f.hideContacted);
     setPage(1);
+  };
+
+  const persistSearches = async (next: SavedSearch[]) => {
+    if (!user) return;
+    await writeSavedSearches(user.id, next);
+    setSavedSearches(next);
+  };
+
+  const handleSaveSearch = async () => {
+    setSaving(true);
+    try {
+      const created = newSavedSearch(saveName, filters, Number(saveAlertScore) || 80, allMatches);
+      await persistSearches([...savedSearches, created]);
+      setActiveSearchId(created.id);
+      setSaveOpen(false);
+      setSaveName('');
+      toast.success('Search saved. You will get a bell alert when a new match fits.');
+    } catch (err) {
+      showActionError(err, 'Unable to save this search', onNavigate);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSearch = async (id: string) => {
+    try {
+      await persistSearches(savedSearches.filter((s) => s.id !== id));
+      if (activeSearchId === id) setActiveSearchId(null);
+    } catch (err) {
+      showActionError(err, 'Unable to delete this search', onNavigate);
+    }
+  };
+
+  const handleApplySearch = (id: string) => {
+    const found = savedSearches.find((s) => s.id === id);
+    if (!found) return;
+    applyFilters(found.filters);
+    setActiveSearchId(id);
+    const f = found.filters;
+    if (f.moveInBy || f.minAge || f.maxAge || f.language !== 'all' || f.categoryId !== 'all' || f.premiumOnly || f.verifiedOnly || f.hideContacted) {
+      setShowAdvanced(true);
+    }
+  };
+
+  const resetFilters = () => {
+    applyFilters(DEFAULT_FILTERS);
+    setActiveSearchId(null);
+    setSort('compatibility');
   };
 
   if (!isEligible) {
@@ -208,7 +376,25 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
               : 'Bangkok, Thailand · Showing compatible members who already have a room ready to share rent, electricity, and water bills.'}
           </p>
         </div>
-        <p className="font-mono text-xs tabular-nums text-stone-500 dark:text-rose-200/60 shrink-0">
+        <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
+        {lastSkipped && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={lastSkippedName ? `Bring back ${lastSkippedName}` : 'Bring back the last hidden match'}
+            onClick={() =>
+              isPremium
+                ? void handleRewind(lastSkipped.targetUserId)
+                : upgradeToast('Rewind is a Premium feature.')
+            }
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            Rewind{lastSkippedName ? `: ${lastSkippedName.split(' ')[0]}` : ''}
+            {!isPremium && <PremiumBadge />}
+          </Button>
+        )}
+        <p className="font-mono text-xs tabular-nums text-stone-500 dark:text-rose-200/60">
           {loading || !premiumReady ? (
             'Loading matches...'
           ) : isAdmin ? (
@@ -221,10 +407,29 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             `Free plan: ${planMatches.length} of ${allMatches.length} matches`
           )}
         </p>
+        </div>
       </div>
 
       {/* Filter Bar */}
       <Card className="p-4">
+        <div className="mb-3 border-b border-rose-100 pb-3 dark:border-border-dark">
+          <SavedSearchesBar
+            searches={savedSearches}
+            isPremium={isPremium}
+            activeId={activeSearchId}
+            canSave={hasActiveFilters(filters) && savedSearches.length < MAX_SAVED_SEARCHES}
+            saveHint={
+              savedSearches.length >= MAX_SAVED_SEARCHES
+                ? `You can save up to ${MAX_SAVED_SEARCHES} searches. Delete one first.`
+                : 'Set at least one filter first.'
+            }
+            onApply={handleApplySearch}
+            onDelete={handleDeleteSearch}
+            onSaveClick={() => setSaveOpen(true)}
+            onUpgrade={() => onNavigate('/premium')}
+            onClearApplied={resetFilters}
+          />
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div className="flex gap-2 sm:col-span-2">
           <div className="relative min-w-0 flex-1">
@@ -351,6 +556,124 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             Reset Filters
           </Button>
         </div>
+
+        {/* Advanced filters: Premium */}
+        <div className="mt-3 border-t border-rose-100 pt-3 dark:border-border-dark">
+          <button
+            type="button"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-sm font-medium text-stone-800 dark:text-rose-100"
+          >
+            <span className="inline-flex items-center gap-2">
+              Advanced filters <PremiumBadge />
+              {isPremium && advancedActive && (
+                <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white">On</span>
+              )}
+            </span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-3">
+              {!premiumReady ? null : isPremium ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                    Move in by
+                    <Input
+                      type="date"
+                      value={moveInBy}
+                      onChange={(e) => { setMoveInBy(e.target.value); setPage(1); }}
+                    />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                      Min age
+                      <Input
+                        type="number" min={18} max={99} placeholder="18"
+                        value={minAge}
+                        onChange={(e) => { setMinAge(e.target.value); setPage(1); }}
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                      Max age
+                      <Input
+                        type="number" min={18} max={99} placeholder="99"
+                        value={maxAge}
+                        onChange={(e) => { setMaxAge(e.target.value); setPage(1); }}
+                      />
+                    </label>
+                  </div>
+                  <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                    Language
+                    <Select value={language} onChange={(e) => { setLanguage(e.target.value); setPage(1); }}>
+                      <option value="all">Any language</option>
+                      {availableLanguages.map((l) => (
+                        <option key={l} value={l}>{l}</option>
+                      ))}
+                    </Select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                      Category
+                      <Select value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}>
+                        <option value="all">Any</option>
+                        {availableCategories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </Select>
+                    </label>
+                    <label className="space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+                      At least
+                      <Select
+                        value={categoryMin}
+                        disabled={categoryId === 'all'}
+                        onChange={(e) => { setCategoryMin(e.target.value); setPage(1); }}
+                      >
+                        <option value="60">60%</option>
+                        <option value="70">70%</option>
+                        <option value="80">80%</option>
+                        <option value="90">90%</option>
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-stone-700 md:min-h-0 dark:text-rose-100/90">
+                      <input
+                        type="checkbox" className="h-4 w-4 accent-rose-600"
+                        checked={premiumOnly}
+                        onChange={(e) => { setPremiumOnly(e.target.checked); setPage(1); }}
+                      />
+                      Premium members only
+                    </label>
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-stone-700 md:min-h-0 dark:text-rose-100/90">
+                      <input
+                        type="checkbox" className="h-4 w-4 accent-rose-600"
+                        checked={verifiedOnly}
+                        onChange={(e) => { setVerifiedOnly(e.target.checked); setPage(1); }}
+                      />
+                      Verified members only
+                    </label>
+                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-stone-700 md:min-h-0 dark:text-rose-100/90">
+                      <input
+                        type="checkbox" className="h-4 w-4 accent-rose-600"
+                        checked={hideContacted}
+                        onChange={(e) => { setHideContacted(e.target.checked); setPage(1); }}
+                      />
+                      Hide people I already contacted
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <PremiumLock
+                  title="Advanced filters are a Premium feature"
+                  description="Filter by move-in date, age range, language, per-category compatibility (cleanliness, sleep, noise...) and more."
+                  onUpgrade={() => onNavigate('/premium')}
+                />
+              )}
+            </div>
+          )}
+        </div>
       </Card>
 
       {/* Results Grid */}
@@ -382,6 +705,9 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
                 onToggleFavorite={handleToggleFavorite}
                 onRequestConnect={setConnectTarget}
                 onOpenChat={(convId) => onNavigate(`/messages?conversation=${convId}`)}
+                onSkip={handleSkip}
+                compareSelected={compareIds.includes(match.candidateUserId)}
+                onToggleCompare={handleToggleCompare}
               />
             ))}
           </div>
@@ -418,6 +744,61 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
         <LockedMatches lockedCount={lockedCount} onNavigate={onNavigate} />
       )}
 
+      <CompareBar
+        selected={compareMatches}
+        max={COMPARE_MAX}
+        onOpen={() => setCompareOpen(true)}
+        onClear={() => setCompareIds([])}
+      />
+
+      <Modal
+        wide
+        open={compareOpen && compareMatches.length >= 2}
+        onClose={() => setCompareOpen(false)}
+        title="Compare matches"
+        description="The best value in each row is highlighted."
+      >
+        <CompareTable
+          matches={compareMatches}
+          onViewProfile={(id) => onNavigate(`/matches/${id}`)}
+          onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+        />
+      </Modal>
+
+      <Modal
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        title="Save this search"
+        description="We check for new matches each time you open RoomieRader and alert you in the bell."
+      >
+        <div className="space-y-4">
+          <Input
+            value={saveName}
+            onChange={(e) => setSaveName(e.target.value)}
+            placeholder="e.g. Ari under 12k"
+            maxLength={40}
+            aria-label="Search name"
+          />
+          <label className="block space-y-1 text-xs text-stone-600 dark:text-rose-200/70">
+            Alert me for matches scoring at least
+            <Select value={saveAlertScore} onChange={(e) => setSaveAlertScore(e.target.value)}>
+              <option value="60">60%</option>
+              <option value="70">70%</option>
+              <option value="80">80%</option>
+              <option value="90">90%</option>
+            </Select>
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setSaveOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={saving || !saveName.trim()} onClick={handleSaveSearch}>
+              {saving ? 'Saving...' : 'Save search'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       <Modal
         open={Boolean(connectTarget)}
         onClose={() => setConnectTarget(null)}
@@ -429,7 +810,14 @@ export function DiscoverPage({ onNavigate }: { onNavigate: (path: string) => voi
             value={introMessage}
             onChange={(e) => setIntroMessage(e.target.value)}
             placeholder="Hi! Our routines and cleanliness preferences line up really well. Would you like to connect?"
-            maxLength={400}
+            maxLength={superReq.maxChars}
+          />
+          <SuperRequestOption
+            isPremium={superReq.isPremium}
+            remaining={superReq.remaining}
+            checked={superReq.isSuper}
+            onChange={superReq.setIsSuper}
+            onUpgrade={() => onNavigate('/premium')}
           />
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConnectTarget(null)}>

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { Avatar, Button, Card, Input, Select, Skeleton, Textarea } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { VerifiedBadge } from '../components/premium/PhoneVerification.tsx';
+import { fetchIsVerified } from '../services/verificationService.ts';
 import { fetchProfileAndPrefs, saveAvatarUrl, saveProfileAndPrefs } from '../services/firestoreService.ts';
 import { compressImageFile, isSafeImageUrl } from '../lib/utils.ts';
 import {
@@ -51,6 +53,14 @@ export function ProfilePage({ onboardingMode = false, onSaved }: ProfilePageProp
   const [uploadingRoomPhotos, setUploadingRoomPhotos] = useState(false);
   const [completionPercent, setCompletionPercent] = useState(0);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [phoneVerified, setPhoneVerified] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    fetchIsVerified(user.id)
+      .then(setPhoneVerified)
+      .catch(() => setPhoneVerified(null));
+  }, [user?.id]);
 
   const [userType, setUserType] = useState<RoommateUserType>('seeking_room');
   const [displayName, setDisplayName] = useState('');
@@ -533,8 +543,17 @@ export function ProfilePage({ onboardingMode = false, onSaved }: ProfilePageProp
             <Avatar src={avatarUrl} name={displayName || 'Member'} size="xl" />
           </div>
           <div className="flex-1">
-            <h3 className="font-display text-base font-semibold text-stone-900 dark:text-rose-50">
+            <h3 className="flex flex-wrap items-center gap-2 font-display text-base font-semibold text-stone-900 dark:text-rose-50">
               Profile Photo
+              {phoneVerified && <VerifiedBadge />}
+              {phoneVerified === false && !onboardingMode && (
+                <a
+                  href="/settings"
+                  className="text-xs font-medium text-rose-600 hover:underline dark:text-rose-400"
+                >
+                  Verify your phone to get a badge
+                </a>
+              )}
             </h3>
             <p className="mt-1 text-xs text-stone-500 dark:text-rose-200/60">
               Upload your own photo, use your Google account photo, pick a studio portrait, or show initials.

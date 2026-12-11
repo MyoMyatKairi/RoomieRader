@@ -59,7 +59,8 @@ service cloud.firestore {
     // True when this write also creates the matching connection request.
     function isNewRequestNotice(notificationId, data) {
       let requestPath = /databases/$(database)/documents/connection_requests/$(notificationId);
-      return data.title == 'New connection request' &&
+      return (data.title == 'New connection request' ||
+          (data.title == 'New super request' && getAfter(requestPath).data.get('isSuper', false) == true)) &&
         data.linkPath == '/connections' &&
         !exists(requestPath) &&
         getAfter(requestPath).data.senderId == request.auth.uid &&
@@ -75,8 +76,31 @@ service cloud.firestore {
         getAfter(conversationPath).data.participantIds.hasAll([request.auth.uid, data.userId]);
     }
 
+    // "Someone viewed your profile": only for a Premium recipient, only together with a real view
+    // record written in the same batch, and at most once per recorded view.
+    function isProfileViewNotice(notificationId, data) {
+      let viewPath = /databases/$(database)/documents/profile_views/$(data.actorId + '_' + data.userId);
+      return data.title == 'New profile view' &&
+        data.linkPath == '/dashboard' &&
+        isPremium(data.userId) &&
+        getAfter(viewPath).data.viewerId == request.auth.uid &&
+        getAfter(viewPath).data.lastViewedAt == request.time &&
+        data.body == getAfter(viewPath).data.viewerName + ' viewed your profile.' &&
+        notificationId == 'pv_' + data.actorId + '_' + data.userId + '_' + string(getAfter(viewPath).data.viewCount);
+    }
+
+    // A Premium member's own "new match for your saved search" alert, raised when the app opens.
+    function isSavedSearchNotice(notificationId, data) {
+      return data.userId == request.auth.uid &&
+        data.title.matches('New match for .*') &&
+        data.linkPath == '/discover' &&
+        notificationId.matches('ss_' + request.auth.uid + '_.*') &&
+        (isPremium(request.auth.uid) || isAdmin());
+    }
+
     function isValidNotificationEvent(notificationId, data) {
-      return (data.type == 'connection_request' && isNewRequestNotice(notificationId, data)) ||
+      return (data.type == 'saved_search' && isSavedSearchNotice(notificationId, data)) ||
+        (data.type == 'profile_view' && isProfileViewNotice(notificationId, data)) || (data.type == 'connection_request' && isNewRequestNotice(notificationId, data)) ||
         (data.type == 'connection_accepted' && data.title == 'Connection accepted' && isConversationNotice(data)) ||
         (data.type == 'message' && data.title.matches('New message from .*') && isConversationNotice(data));
     }
@@ -138,6 +162,29 @@ service cloud.firestore {
         !exists(requestPath) &&
         getAfter(requestPath).data.senderId == uid &&
         (after.requestCount <= 5 || isAdmin() || (after.requestCount <= 30 && isPremium(uid)));
+    }
+
+    // A Super request needs Premium and must be counted in super_usage in the same batch.
+    function isSuperRequestAllowed(requestId) {
+      return (isPremium(request.auth.uid) || isAdmin()) &&
+        existsAfter(/databases/$(database)/documents/super_usage/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/super_usage/$(request.auth.uid)).data.lastRequestId == requestId;
+    }
+
+    function superWeek() {
+      return int(request.time.toMillis() / 604800000);
+    }
+
+    function isValidSuperUsage(uid, data) {
+      let requestPath = /databases/$(database)/documents/connection_requests/$(data.lastRequestId);
+      return data.keys().hasOnly(['weekKey', 'count', 'lastRequestId']) &&
+        data.keys().hasAll(['weekKey', 'count', 'lastRequestId']) &&
+        data.weekKey == superWeek() &&
+        data.count is int && data.count >= 1 && data.count <= 2 &&
+        data.lastRequestId is string &&
+        !exists(requestPath) &&
+        getAfter(requestPath).data.senderId == uid &&
+        getAfter(requestPath).data.get('isSuper', false) == true;
     }
 
     function isValidUsageChange(uid, before, after) {
@@ -336,8 +383,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'senderId', 'receiverId', 'participantIds', 'status',
-          'introMessage', 'conversationId', 'createdAt', 'updatedAt'
+          'introMessage', 'conversationId', 'createdAt', 'updatedAt', 'isSuper'
         ]) &&
+        (!data.keys().hasAny(['isSuper']) || data.isSuper is bool) &&
         isValidId(data.senderId) &&
         isValidId(data.receiverId) &&
         data.senderId != data.receiverId &&
@@ -346,7 +394,8 @@ service cloud.firestore {
         data.senderId in data.participantIds &&
         data.receiverId in data.participantIds &&
         data.status in ['pending', 'accepted', 'rejected', 'cancelled'] &&
-        data.introMessage is string && data.introMessage.size() <= 400 &&
+        data.introMessage is string &&
+        data.introMessage.size() <= (data.get('isSuper', false) == true ? 800 : 400) &&
         data.conversationId is string && data.conversationId.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -624,6 +673,7 @@ service cloud.firestore {
         isActiveMember() &&
         isNotBlocked(incoming().senderId, incoming().receiverId) &&
         getAfter(/databases/$(database)/documents/usage/$(request.auth.uid)).data.lastRequestId == requestId &&
+        (incoming().get('isSuper', false) == false || isSuperRequestAllowed(requestId)) &&
         exists(/databases/$(database)/documents/profiles/$(incoming().receiverId));
       allow update: if isSignedIn() && isValidId(requestId) &&
         isValidConnectionRequest(incoming()) &&
@@ -777,6 +827,210 @@ service cloud.firestore {
         incoming().userId == userId &&
         incoming().expiresAt is timestamp;
       allow delete: if isAdmin();
+    }
+
+    // 14b. Premium: who viewed a profile. One record per viewer and profile, counted at most once an hour.
+    // Only the viewed member (while Premium) and admins can read them.
+    function isValidProfileView(data) {
+      return data.keys().hasAll(['viewerId', 'profileId', 'viewerName', 'viewCount', 'firstViewedAt', 'lastViewedAt']) &&
+        data.keys().hasOnly(['viewerId', 'profileId', 'viewerName', 'viewCount', 'firstViewedAt', 'lastViewedAt']) &&
+        data.viewerId is string && data.profileId is string &&
+        data.viewerName is string && data.viewerName.size() >= 1 && data.viewerName.size() <= 60 &&
+        data.viewCount is int &&
+        data.firstViewedAt is timestamp && data.lastViewedAt is timestamp;
+    }
+
+    match /profile_views/{viewId} {
+      allow get: if isSignedIn() && isValidId(viewId) && (
+        resource == null || existing().viewerId == request.auth.uid ||
+        (existing().profileId == request.auth.uid && isPremium(request.auth.uid)) || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        (resource.data.profileId == request.auth.uid && isPremium(request.auth.uid)) || isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(viewId) &&
+        isValidProfileView(incoming()) &&
+        incoming().viewerId == request.auth.uid &&
+        incoming().profileId != request.auth.uid &&
+        viewId == incoming().viewerId + '_' + incoming().profileId &&
+        incoming().viewCount == 1 &&
+        incoming().firstViewedAt == request.time &&
+        incoming().lastViewedAt == request.time &&
+        isActiveMember() &&
+        isNotBlocked(request.auth.uid, incoming().profileId) &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().profileId));
+      allow update: if isSignedIn() && isValidId(viewId) &&
+        existing().viewerId == request.auth.uid &&
+        isValidProfileView(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewerName', 'viewCount', 'lastViewedAt']) &&
+        incoming().viewCount == existing().viewCount + 1 &&
+        incoming().lastViewedAt == request.time &&
+        request.time > existing().lastViewedAt + duration.value(60, 'm') &&
+        isActiveMember() &&
+        isNotBlocked(request.auth.uid, existing().profileId);
+      allow delete: if isAdmin();
+    }
+
+    // 14c. Premium: weekly profile boost. Lasts 24 hours, then the member waits 7 days for the next one.
+    // Everyone signed in can read boosts so Discover can rank boosted profiles first.
+    // The client picks the end time from its own clock, so allow a little drift around 24 hours.
+    function isValidBoostEnd(boostedUntil) {
+      return boostedUntil is timestamp &&
+        boostedUntil >= request.time + duration.value(23, 'h') &&
+        boostedUntil <= request.time + duration.value(25, 'h');
+    }
+
+    match /boosts/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) && isActiveMember() &&
+        (isPremium(userId) || isAdmin()) &&
+        incoming().keys().hasOnly(['userId', 'boostedUntil', 'lastBoostAt']) &&
+        incoming().keys().hasAll(['userId', 'boostedUntil', 'lastBoostAt']) &&
+        incoming().userId == userId &&
+        incoming().lastBoostAt == request.time &&
+        isValidBoostEnd(incoming().boostedUntil);
+      allow update: if isOwner(userId) && isActiveMember() &&
+        (isPremium(userId) || isAdmin()) &&
+        incoming().keys().hasOnly(['userId', 'boostedUntil', 'lastBoostAt']) &&
+        incoming().keys().hasAll(['userId', 'boostedUntil', 'lastBoostAt']) &&
+        incoming().userId == userId &&
+        incoming().lastBoostAt == request.time &&
+        isValidBoostEnd(incoming().boostedUntil) &&
+        request.time >= existing().lastBoostAt + duration.value(7, 'd');
+      allow delete: if isAdmin();
+    }
+
+    // 14g. Weekly Super request counter (Premium): 2 per week, moves only together with the request it counts.
+    match /super_usage/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        (isPremium(userId) || isAdmin()) &&
+        isValidSuperUsage(userId, incoming()) &&
+        incoming().count == 1;
+      allow update: if isOwner(userId) &&
+        (isPremium(userId) || isAdmin()) &&
+        isValidSuperUsage(userId, incoming()) &&
+        incoming().count == (existing().weekKey == incoming().weekKey ? existing().count + 1 : 1);
+      allow list, delete: if false;
+    }
+
+    // 14d. Skipped ("not interested") matches. Anyone can skip; undoing a skip (rewind) is Premium.
+    match /skips/{skipId} {
+      allow get: if isSignedIn() && isValidId(skipId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(skipId) &&
+        incoming().keys().hasOnly(['userId', 'targetUserId', 'createdAt']) &&
+        incoming().keys().hasAll(['userId', 'targetUserId', 'createdAt']) &&
+        incoming().userId == request.auth.uid &&
+        isValidId(incoming().targetUserId) &&
+        incoming().targetUserId != request.auth.uid &&
+        skipId == request.auth.uid + '_' + incoming().targetUserId &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().targetUserId));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(skipId) && existing().userId == request.auth.uid &&
+        (isPremium(request.auth.uid) || isAdmin());
+    }
+
+    // 14e. Saved searches (Premium): one document per member, at most 5 searches.
+    match /saved_searches/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidId(userId) &&
+        (isPremium(userId) || isAdmin()) &&
+        incoming().keys().hasOnly(['userId', 'searches', 'updatedAt']) &&
+        incoming().keys().hasAll(['userId', 'searches', 'updatedAt']) &&
+        incoming().userId == userId &&
+        incoming().searches is list && incoming().searches.size() <= 5 &&
+        incoming().updatedAt == request.time;
+      allow delete: if isOwner(userId);
+      allow list: if false;
+    }
+
+    // 14f. Phone-verified members. The badge can only be created by someone whose sign-in token
+    // carries a verified phone number (Firebase adds it after the SMS code is confirmed).
+    // The number itself is never stored here.
+    match /verified_members/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        request.auth.token.phone_number is string &&
+        incoming().keys().hasOnly(['userId', 'verifiedAt']) &&
+        incoming().keys().hasAll(['userId', 'verifiedAt']) &&
+        incoming().userId == userId &&
+        incoming().verifiedAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // 14h. Shared move-in space for two connected roommates: a checklist and an expense list.
+    // One space per accepted connection (same ID). Either member may create it if they have Premium.
+    // Both members can use it while at least one of them has Premium; anyone else sees nothing.
+    function spaceMembers(spaceId) {
+      return getAfter(/databases/$(database)/documents/spaces/$(spaceId)).data.participantIds;
+    }
+
+    function canWriteSpace(spaceId) {
+      let members = spaceMembers(spaceId);
+      return request.auth.uid in members &&
+        (isPremium(members[0]) || isPremium(members[1]) || isAdmin());
+    }
+
+    function isSpaceReader(spaceId) {
+      return request.auth.uid in get(/databases/$(database)/documents/spaces/$(spaceId)).data.participantIds ||
+        isAdmin();
+    }
+
+    match /spaces/{spaceId} {
+      allow get: if isSignedIn() && isValidId(spaceId) && (
+        resource == null || request.auth.uid in existing().participantIds || isAdmin()
+      );
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(spaceId) &&
+        incoming().keys().hasOnly(['participantIds', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasAll(['participantIds', 'createdBy', 'createdAt']) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().participantIds is list && incoming().participantIds.size() == 2 &&
+        request.auth.uid in incoming().participantIds &&
+        isActiveMember() &&
+        (isPremium(request.auth.uid) || isAdmin()) &&
+        isNotBlocked(incoming().participantIds[0], incoming().participantIds[1]) &&
+        get(/databases/$(database)/documents/connection_requests/$(spaceId)).data.status == 'accepted' &&
+        get(/databases/$(database)/documents/connection_requests/$(spaceId)).data.participantIds.hasAll(incoming().participantIds);
+      allow update, delete: if false;
+
+      match /checklist/{itemId} {
+        allow get, list: if isSignedIn() && isSpaceReader(spaceId);
+        allow create: if isSignedIn() && isValidId(itemId) && canWriteSpace(spaceId) &&
+          incoming().keys().hasOnly(['title', 'done', 'createdBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasAll(['title', 'done', 'createdBy', 'createdAt', 'updatedAt']) &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 120 &&
+          incoming().done == false &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && canWriteSpace(spaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt']) &&
+          incoming().done is bool &&
+          incoming().updatedAt == request.time;
+        allow delete: if isSignedIn() && canWriteSpace(spaceId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get, list: if isSignedIn() && isSpaceReader(spaceId);
+        allow create: if isSignedIn() && isValidId(expenseId) && canWriteSpace(spaceId) &&
+          incoming().keys().hasOnly(['title', 'amountSatang', 'paidBy', 'settled', 'createdBy', 'createdAt']) &&
+          incoming().keys().hasAll(['title', 'amountSatang', 'paidBy', 'settled', 'createdBy', 'createdAt']) &&
+          incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 80 &&
+          incoming().amountSatang is int && incoming().amountSatang >= 1 && incoming().amountSatang <= 1000000000 &&
+          incoming().paidBy in spaceMembers(spaceId) &&
+          incoming().settled == false &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if isSignedIn() && canWriteSpace(spaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['settled']) &&
+          incoming().settled is bool;
+        allow delete: if isSignedIn() && canWriteSpace(spaceId) && existing().createdBy == request.auth.uid;
+      }
     }
 
     // 15. Manual payments (QR or bank transfer) awaiting approval
