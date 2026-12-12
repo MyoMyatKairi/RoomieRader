@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Send } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
 import { Avatar, Button, Card, EmptyState, Input, Skeleton } from '../components/ui/primitives.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
@@ -28,6 +28,8 @@ export function MessagesPage({
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [sending, setSending] = useState(false);
+  // Mobile is master-detail: show either the list or the thread, never both stacked.
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>(initialConversationId ? 'chat' : 'list');
   const [otherRead, setOtherRead] = useState<{ conversationId: string; at: string | null } | null>(null);
 
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -49,6 +51,7 @@ export function MessagesPage({
   useEffect(() => {
     if (initialConversationId) {
       setActiveId(initialConversationId);
+      setMobileView('chat');
     }
   }, [initialConversationId]);
 
@@ -149,9 +152,9 @@ export function MessagesPage({
   }
 
   return (
-    <Card className="grid h-[calc(100dvh-13rem)] min-h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[520px] grid-cols-1 overflow-hidden md:grid-cols-12">
+    <Card className="grid h-[calc(100dvh-13rem)] min-h-[440px] lg:h-[calc(100vh-160px)] lg:min-h-[520px] grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden md:grid-cols-12">
       {/* Conversations List */}
-      <div className="flex flex-col border-b border-rose-200/70 dark:border-border-dark md:col-span-4 md:border-b-0 md:border-r">
+      <div className={`min-h-0 flex-col border-rose-200/70 dark:border-border-dark md:col-span-4 md:flex md:border-r ${mobileView === 'chat' ? 'hidden' : 'flex'}`}>
         <div className="border-b border-rose-100 px-4 py-3.5 dark:border-border-dark">
           <h2 className="font-display text-sm font-semibold text-stone-950 dark:text-rose-50">
             Conversations ({conversations.length})
@@ -164,7 +167,10 @@ export function MessagesPage({
               <button
                 key={conv.id}
                 type="button"
-                onClick={() => setActiveId(conv.id)}
+                onClick={() => {
+                  setActiveId(conv.id);
+                  setMobileView('chat');
+                }}
                 className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors cursor-pointer ${
                   selected
                     ? 'bg-rose-500/10 dark:bg-rose-500/15'
@@ -198,11 +204,19 @@ export function MessagesPage({
       </div>
 
       {/* Active Chat Thread */}
-      <div className="flex flex-col md:col-span-8 min-h-0">
+      <div className={`min-h-0 flex-col md:col-span-8 md:flex ${mobileView === 'list' ? 'hidden' : 'flex'}`}>
         {activeConv ? (
           <>
-            <div className="flex items-center justify-between gap-3 border-b border-rose-100 px-5 py-3.5 dark:border-border-dark">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center justify-between gap-2 border-b border-rose-100 px-3 py-3 dark:border-border-dark sm:px-5">
+              <div className="flex items-center gap-2 min-w-0 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileView('list')}
+                  aria-label="Back to conversations"
+                  className="shrink-0 rounded-full p-1.5 text-stone-600 hover:bg-rose-50 dark:text-rose-200 dark:hover:bg-hover-dark md:hidden cursor-pointer"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
                 <Avatar
                   src={activeConv.otherUser.avatarUrl}
                   name={activeConv.otherUser.displayName}
@@ -224,13 +238,14 @@ export function MessagesPage({
               <Button
                 variant="outline"
                 size="sm"
+                className="shrink-0"
                 onClick={() => onNavigate(`/matches/${activeConv.otherUser.userId}`)}
               >
-                View Compatibility
+                Compatibility
               </Button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-3 p-5">
+            <div className="flex-1 overflow-y-auto space-y-3 p-3 sm:p-5">
               {loadingMsgs ? (
                 <Skeleton className="h-32 w-full" />
               ) : messages.length === 0 ? (
