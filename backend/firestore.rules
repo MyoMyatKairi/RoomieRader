@@ -98,11 +98,27 @@ service cloud.firestore {
         (isPremium(request.auth.uid) || isAdmin());
     }
 
+    // A message alert must ride along with a real message: the conversation is updated in the same batch.
+    function isMessageNotice(data) {
+      let conversationPath = /databases/$(database)/documents/conversations/$(data.linkPath.split('=')[1]);
+      return isConversationNotice(data) &&
+        getAfter(conversationPath).data.lastMessageSenderId == request.auth.uid &&
+        getAfter(conversationPath).data.lastMessageAt == request.time;
+    }
+
+    // An accepted alert must ride along with the conversation created by the acceptance.
+    function isAcceptedNotice(data) {
+      let conversationPath = /databases/$(database)/documents/conversations/$(data.linkPath.split('=')[1]);
+      return isConversationNotice(data) &&
+        !exists(conversationPath) &&
+        getAfter(conversationPath).data.createdAt == request.time;
+    }
+
     function isValidNotificationEvent(notificationId, data) {
       return (data.type == 'saved_search' && isSavedSearchNotice(notificationId, data)) ||
         (data.type == 'profile_view' && isProfileViewNotice(notificationId, data)) || (data.type == 'connection_request' && isNewRequestNotice(notificationId, data)) ||
-        (data.type == 'connection_accepted' && data.title == 'Connection accepted' && isConversationNotice(data)) ||
-        (data.type == 'message' && data.title.matches('New message from .*') && isConversationNotice(data));
+        (data.type == 'connection_accepted' && data.title == 'Connection accepted' && isAcceptedNotice(data)) ||
+        (data.type == 'message' && data.title.matches('New message from .*') && isMessageNotice(data));
     }
 
     // ==================== PREMIUM & PLAN LIMITS ====================
@@ -495,6 +511,7 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
         isValidUserPrivateAccount(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
         incoming().status == 'active' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
@@ -1044,13 +1061,30 @@ service cloud.firestore {
         incoming().method in ['qr', 'bank'] &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/payment_slips/$(paymentId));
+        existsAfter(/databases/$(database)/documents/payment_slips/$(paymentId)) &&
+        getAfter(/databases/$(database)/documents/payment_locks/$(request.auth.uid)).data.requestId == paymentId;
       allow update: if isAdmin() &&
         existing().status == 'pending' &&
         isValidPaymentRequest(incoming()) &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // 15b. One open payment per member. A new request may replace the lock only once the previous
+    // one is no longer pending, so members can't flood the admin queue or fill storage with slips.
+    match /payment_locks/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow create, update: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasOnly(['userId', 'requestId']) &&
+        incoming().keys().hasAll(['userId', 'requestId']) &&
+        incoming().userId == userId &&
+        isValidId(incoming().requestId) &&
+        !exists(/databases/$(database)/documents/payment_requests/$(incoming().requestId)) &&
+        getAfter(/databases/$(database)/documents/payment_requests/$(incoming().requestId)).data.userId == userId &&
+        (resource == null ||
+          get(/databases/$(database)/documents/payment_requests/$(existing().requestId)).data.status != 'pending');
+      allow list, delete: if false;
     }
 
     // 16. Transfer slip images, named after their payment request. Private to the payer and admins.

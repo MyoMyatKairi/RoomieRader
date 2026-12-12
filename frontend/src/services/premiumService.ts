@@ -397,6 +397,11 @@ export async function submitPaymentRequest(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    // One open payment per member; the rules only let this lock move on once the last one is decided.
+    batch.set(doc(db, 'payment_locks', params.userId), {
+      userId: params.userId,
+      requestId: requestRef.id,
+    });
     // Kept apart from the request so payment lists don't download every image.
     batch.set(doc(db, 'payment_slips', requestRef.id), {
       userId: params.userId,
