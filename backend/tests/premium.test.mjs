@@ -53,8 +53,38 @@ describe('payment requests', () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'payment_requests/pay1'), paymentData);
     batch.set(doc(db, 'payment_slips/pay1'), slipData);
+    batch.set(doc(db, 'payment_locks/userA'), { userId: 'userA', requestId: 'pay1' });
     return batch.commit();
   }
+
+  it('a second payment is refused while the first is still pending', async () => {
+    await assertSucceeds(submit(as(env, 'userA'), payment()));
+    const db = as(env, 'userA');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payment_requests/pay2'), payment());
+    batch.set(doc(db, 'payment_slips/pay2'), slip());
+    batch.set(doc(db, 'payment_locks/userA'), { userId: 'userA', requestId: 'pay2' });
+    await assertFails(batch.commit());
+  });
+
+  it('a new payment is allowed once the previous one was decided', async () => {
+    await assertSucceeds(submit(as(env, 'userA'), payment()));
+    await seed(env, [['payment_requests/pay1', payment({ status: 'rejected', createdAt: now(), updatedAt: now() })]]);
+    const db = as(env, 'userA');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payment_requests/pay2'), payment());
+    batch.set(doc(db, 'payment_slips/pay2'), slip());
+    batch.set(doc(db, 'payment_locks/userA'), { userId: 'userA', requestId: 'pay2' });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('a payment without a lock is refused', async () => {
+    const db = as(env, 'userA');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payment_requests/pay1'), payment());
+    batch.set(doc(db, 'payment_slips/pay1'), slip());
+    await assertFails(batch.commit());
+  });
 
   it('valid request with slip is accepted (positive control)', async () => {
     await assertSucceeds(submit(as(env, 'userA'), payment()));

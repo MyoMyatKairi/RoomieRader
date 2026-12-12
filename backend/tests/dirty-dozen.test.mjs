@@ -229,3 +229,24 @@ describe('12. Client timestamp forgery', () => {
     await assertSucceeds(setDoc(doc(a, 'reports/r2'), report(now(), now())));
   });
 });
+
+describe('hardening: notification spam and spoofed email', () => {
+  it('a message alert without a real message is refused', async () => {
+    await seed(env, [
+      ['profiles/userA', profile('userA')], ['profiles/userB', profile('userB')],
+      ['conversations/c1', conversation('userA', 'userB', 'r1')],
+    ]);
+    const db = as(env, 'userA');
+    await assertFails(setDoc(doc(db, 'notifications/n1'), {
+      userId: 'userB', actorId: 'userA', type: 'message', title: 'New message from A', body: 'click evil.example',
+      linkPath: '/messages?conversation=c1', isRead: false, createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('creating a users record with someone else\'s email is refused', async () => {
+    const db = as(env, 'userA');
+    await assertFails(setDoc(doc(db, 'users/userA'), privateUser('userA', {
+      email: 'victim@example.test', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })));
+  });
+});
